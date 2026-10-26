@@ -1227,7 +1227,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             DetectResult: Message describes the detected Kafka state.  ok=False
                 when the Kafka provider cannot be determined.
         """
-        apiVersion = "kafka.strimzi.io/v1beta2"
+        apiVersion = "kafka.strimzi.io/v1"
         kind = "Kafka"
         paramName = "kafka_namespace"
         mode = "kafka"
@@ -1288,6 +1288,13 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             try:
                 subAPI = self.dynamicClient.resources.get(api_version="operators.coreos.com/v1alpha1", kind="Subscription")
                 subs = subAPI.get().to_dict()["items"]
+                try:
+                    k8sAPI = self.dynamicClient.resources.get(api_version=apiVersion, kind=kind)
+                except (ResourceNotFoundError, NotFoundError):
+                    apiVersion = "kafka.strimzi.io/v1beta2"
+                    k8sAPI = self.dynamicClient.resources.get(api_version=apiVersion, kind=kind)
+                instances = k8sAPI.get().to_dict()["items"]
+                logger.debug(f"Found {len(instances)} {kind} instances on the cluster")
 
                 for sub in subs:
                     if sub["spec"]["name"] == "amq-streams":
