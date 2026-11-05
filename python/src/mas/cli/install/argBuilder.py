@@ -195,6 +195,7 @@ INSTALL_COMMAND_ARGS = [
     CommandArg(dest="facilities_channel", param="mas_app_channel_facilities", when=_attrTruthy("installFacilities")),
     CommandArg(dest="aiservice_channel", when=_attrTruthy("installAIService")),
     CommandArg(dest="configure_aiassistant", when=_attrTruthy("installAIService")),
+    CommandArg(dest="launchfvt_manage_ai", when=_attrTruthy("installAIService")),
     CommandArg(dest="install_mcpi", const=True, when=_attrTruthy("installMcpi")),
     CommandArg(dest="mas_arcgis_channel", when=_attrTruthy("installArcgis")),
     # Manage Advanced Settings
