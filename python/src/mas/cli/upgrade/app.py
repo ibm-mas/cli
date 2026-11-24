@@ -549,6 +549,7 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
             label = "Apply pre-install MAS RBAC"
             reporter.start(label)
             self.selectedAppsForRBAC = getInstalledApps(self.dynamicClient, instanceId)
+            rbacRootDir = self.getPreinstallRBACRootDir()
             applyPreInstallMASRBAC(
                 dynClient=self.dynamicClient,
                 masVersion=".".join(self.nextChannel.split(".")[:2]),
