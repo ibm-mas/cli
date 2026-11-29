@@ -99,6 +99,12 @@ otherArgGroup.add_argument(
     metavar="{IfNotPresent,Always}",
 )
 otherArgGroup.add_argument(
+    "--service-account",
+    dest="service_account_name",
+    required=False,
+    help="Custom service account for the upgrade pipeline (disables default 'pipeline' service account RBAC creation)",
+)
+otherArgGroup.add_argument(
     "-h",
     "--help",
     action="help",

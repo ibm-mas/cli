@@ -1,0 +1,71 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-user:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:upgrade-user:mas-core
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-user:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+rules:
+  # MAS upgrade determines the current channel from the operator subscription
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - list
+
+  # MAS upgrade checks the routing mode of the Suite, and looks up the workspace id
+  - apiGroups:
+      - core.mas.ibm.com
+    resources:
+      - suites
+    verbs:
+      - get
+  - apiGroups:
+      - core.mas.ibm.com
+    resources:
+      - workspaces
+    verbs:
+      - get
+      - list
+
+  # MAS upgrade reads the entitlement key that was stored during installation
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+    resourceNames:
+      - ibm-entitlement
+
+  # MAS upgrade detects the pre-install permission mode (minimal) by looking for the essential roles
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    verbs:
+      - get
+    resourceNames:
+      - mas:{{ mas_instance_id }}:core:suite:manage:essential
+      - mas:{{ mas_instance_id }}:core:suite:iot:essential
+      - mas:{{ mas_instance_id }}:core:suite:monitor:essential
+      - mas:{{ mas_instance_id }}:core:suite:predict:essential
+      - mas:{{ mas_instance_id }}:core:suite:arcgis:essential
+      - mas:{{ mas_instance_id }}:core:suite:facilities:essential
+      - mas:{{ mas_instance_id }}:core:suite:optimizer:essential
+      - mas:{{ mas_instance_id }}:core:suite:visualinspection:essential

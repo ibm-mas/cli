@@ -1,0 +1,67 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-core
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+rules:
+  # suite_upgrade reads the ibm-mas subscription and patches it to move to the new channel
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - patch
+
+  # suite_upgrade and suite_app_upgrade read the OperatorCondition to determine the installed operator version
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - operatorconditions
+    verbs:
+      - get
+      - list
+
+  # suite_upgrade waits for the Suite to be reconciled to the new version
+  - apiGroups:
+      - core.mas.ibm.com
+    resources:
+      - suites
+    verbs:
+      - get
+
+  # suite_verify looks up the superuser credentials
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+    resourceNames:
+      - "{{ mas_instance_id }}-credentials-superuser"
+
+  # suite_verify looks up the admin route to print the login information
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    verbs:
+      - get
+    resourceNames:
+      - "{{ mas_instance_id }}-admin"

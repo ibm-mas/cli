@@ -465,6 +465,7 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
             instanceId=instanceId,
             storageClass=self.pipelineStorageClass,
             accessMode=self.pipelineStorageAccessMode,
+            configureRBAC=(self.getParam("service_account_name") == ""),
         )
         prepareUpgradeSecrets(
             dynClient=self.dynamicClient,
@@ -925,6 +926,10 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
         if args.image_pull_policy and args.image_pull_policy != "":
             self.setParam("image_pull_policy", args.image_pull_policy)
 
+        # Set service_account_name if provided (minimal RBAC, see "mas setup-rbac --upgrade")
+        if args.service_account_name:
+            self.setParam("service_account_name", args.service_account_name)
+
         if instanceId is None:
             self.printH1("Set Target OpenShift Cluster")
             # Connect to the target cluster
@@ -1221,6 +1226,7 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
                     instanceId=instanceId,
                     storageClass=self.pipelineStorageClass,
                     accessMode=self.pipelineStorageAccessMode,
+                    configureRBAC=(self.getParam("service_account_name") == ""),
                 )
                 prepareUpgradeSecrets(
                     dynClient=self.dynamicClient,
