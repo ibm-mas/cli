@@ -73,15 +73,3 @@ rules:
     verbs:
       - get
       - list
-
-  # The CLI detects whether the pre-install RBAC (applied separately by a cluster administrator) is in place
-  # by looking for the cluster mode ClusterRole.  This is read-only, the CLI never applies pre-install RBAC
-  # when running with minimal permissions.
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - clusterroles
-    verbs:
-      - get
-    resourceNames:
-      - mas:{{ mas_instance_id }}:core:coreapi
