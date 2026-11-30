@@ -511,9 +511,9 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
             list: Ordered list of catalog version strings, newest first.
         """
         return [
+            "v9-261126-amd64",
             "v9-261105-amd64",
             "v9-261029-amd64",
-            "v9-260924-amd64",
         ]
 
     def chooseCatalog(self) -> None:
