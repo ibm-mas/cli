@@ -32,6 +32,7 @@ from halo import Halo
 from ..cli import BaseApp
 from ..gencfg import ConfigGeneratorMixin
 from .argBuilder import installArgBuilderMixin
+from ..common.commandBuilder import offerCommandScript
 from .argParser import installArgParser
 from .settings import InstallSettingsMixin
 from .summarizer import InstallSummarizerMixin
@@ -61,7 +62,7 @@ from mas.devops.ocp import (
 from mas.devops.mas import getCurrentCatalog, getDefaultStorageClasses
 from mas.devops.utils import isVersionEqualOrAfter
 from mas.devops.sls import findSLSByNamespace
-from mas.devops.data import getCatalog, getCatalogEditorial, NoSuchCatalogError
+from mas.devops.data import getCatalog, getCatalogEditorial, NoSuchCatalogError, getNewestCatalogTag
 from mas.devops.tekton import (
     installOpenShiftPipelines,
     enablePipelinesConsolePlugin,
@@ -1355,6 +1356,12 @@ class InstallApp(
         else:
             self.installAIService = False
 
+        # MCPI is only available from MAS 9.2
+        if isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
+            self.installMcpi = self.yesOrNo("Install Maximo Cluster Performance Insights (MCPI)")
+        else:
+            self.installMcpi = False
+
     @logMethodCall
     def configAppChannel(self, appId):
         versions = self.getCompatibleVersions(self.params["mas_channel"], appId)
@@ -1510,6 +1517,7 @@ class InstallApp(
             if self.getParam("cos_type") == "ibm":
                 self.promptForString("IBM Cloud API Key", "cos_apikey", isPassword=True)
                 self.promptForString("IBM Cloud Resource Group", "cos_resourcegroup")
+                self.promptForString("IBM Cloud COS Region", "cos_region")
 
     @logMethodCall
     def facilitiesSettings(self) -> None:
@@ -2103,7 +2111,7 @@ class InstallApp(
                 " - Configure a custom domain, DNS integrations, routing mode and manual certificates",
                 " - Customize Maximo Manage database settings (schema, tablespace, indexspace)",
                 ' - Customize Maximo Manage server bundle configuration (defaults to "all" configuration)',
-                " - Enable optional Maximo Manage integration Cognos Analytics and Watson Studio Local",
+                " - Enable optional Maximo Manage integration with Watson Studio Local",
                 " - Enable optional Real Estate and Facilities configurations",
                 " - Customize Db2 node affinity and tolerations, memory, cpu, and storage settings (when using the IBM Db2 Universal Operator)",
                 " - Choose alternative Apache Kafka providers (default to Strimzi)",
@@ -2214,6 +2222,7 @@ class InstallApp(
         self.db2SetAffinity = False
         self.db2SetTolerations = False
         self.installAIService = False
+        self.installMcpi = False
         self.slsLicenseFileLocal = None
         self.db2LicenseFileLocal = None
         self.aiserviceTenantSchedulingConfigFileLocal = None
@@ -2385,6 +2394,9 @@ class InstallApp(
                 if value is not None and value != "":
                     self.setParam("mas_app_channel_facilities", value)
                     self.installFacilities = True
+            elif key == "install_mcpi":
+                if value:
+                    self.installMcpi = True
             elif key == "aiservice_channel":
                 if value is not None and value != "":
                     self.setParam("aiservice_channel", value)
@@ -2611,12 +2623,30 @@ class InstallApp(
                 self.generateFacilitiesCfg(destination=facilitiesConfigsPath)
                 self.setParam("mas_ws_facilities_config_map_name", "facilities-config")
 
-        # Load the catalog information
+        # Load the catalog information.
+        # In dev mode the catalog tag may be a custom image tag with no YAML definition —
+        # fall back to the newest known catalog so metadata (CPD version, Db2 channel, etc.)
+        # is still available. In non-dev mode an unknown catalog tag is a hard error.
         try:
             self.chosenCatalog = getCatalog(self.getParam("mas_catalog_version"))
             self.processCatalogChoice()
         except NoSuchCatalogError:
-            pass
+            if self.devMode:
+                # Custom dev image tags have no YAML — fall back to the newest known catalog
+                # for metadata, but keep the original tag as the catalog version parameter
+                # so it is used when pulling the actual catalog image.
+                newestTag = getNewestCatalogTag()
+                self.chosenCatalog = getCatalog(newestTag)
+                # processCatalogChoice reads mas_catalog_version for getCatalogEditorial;
+                # temporarily point it at the fallback tag so it resolves correctly.
+                originalTag = self.getParam("mas_catalog_version")
+                self.setParam("mas_catalog_version", newestTag)
+                self.processCatalogChoice()
+                self.setParam("mas_catalog_version", originalTag)
+            else:
+                self.fatalError(
+                    f"Catalog '{self.getParam('mas_catalog_version')}' is unknown. Use a valid catalog tag or run with --dev-mode for custom dev image tags"
+                )
 
         # License file is only optional for existing SLS instance
         if self.slsLicenseFileLocal is None:
@@ -2630,6 +2660,9 @@ class InstallApp(
             self.validateCatalogSource()
             self.licensePrompt()
             self.setParam("db2u_kind", "db2ucluster")
+
+        if self.installMcpi and not isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
+            self.fatalError(f"--install-mcpi is only supported for MAS 9.2+ (selected channel: {self.getParam('mas_channel')})")
 
         if self.getParam("mas_issuer_kind") != "" and not isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
             self.fatalError(f"--mas-issuer-kind is only supported for MAS 9.2+ (selected channel: {self.getParam('mas_channel')})")
@@ -2901,14 +2934,17 @@ class InstallApp(
         self.aiserviceConfig()
 
         # Show a summary of the installation configuration
+        nonInteractiveCommand = self.buildCommand()
         self.printH1("Non-Interactive Install Command")
         self.printDescription(
             [
                 "Save and re-use the following script to re-run this install without needing to answer the interactive prompts again",
                 "",
-                self.buildCommand(),
+                nonInteractiveCommand,
             ]
         )
+        if self.isInteractiveMode:
+            offerCommandScript(self, nonInteractiveCommand, f"mas-install-{self.getParam('mas_instance_id')}.sh")
 
         # Reject path-based routing for unsupported channel versions or catalogs
         if self.getParam("mas_routing_mode") == "path":
@@ -3105,6 +3141,7 @@ class InstallApp(
                     self.fatalError("Installation failed")
 
             if self.applyPreInstallMASRBAC:
+                rbacRootDir = self.getPreinstallRBACRootDir()
                 with Halo(text="Applying pre-install MAS RBAC", spinner=self.spinner) as h:
                     applyPreInstallMASRBAC(
                         dynClient=self.dynamicClient,
@@ -3112,6 +3149,7 @@ class InstallApp(
                         masInstanceId=self.getParam("mas_instance_id"),
                         adminMode=self.mas_admin_mode,
                         selectedApps=self.getSelectedApps(),
+                        rbacRootDir=rbacRootDir,
                     )
                     h.stop_and_persist(symbol=self.successIcon, text="Pre-install MAS RBAC applied")
 
@@ -3214,6 +3252,16 @@ class InstallApp(
                         text=f"Failed to submit PipelineRun for {self.getParam('mas_instance_id')} install, see log file for details",
                     )
                     print()
+
+            # Re-print the command so it is not lost in the scrollback above the
+            # pipeline launch output
+            self.printDescription(
+                [
+                    "For reference, the non-interactive command equivalent to this install:",
+                    "",
+                    nonInteractiveCommand,
+                ]
+            )
 
     @logMethodCall
     def setupApprovals(self, namespace: str) -> None:
