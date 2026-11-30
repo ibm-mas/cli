@@ -160,59 +160,32 @@ rules:
       - edit
       - view
 
-  # Cloud Pak for Data (CP4D >= 5.4.0, Helm): the ibm-licensing-cluster-scoped chart is applied by the pipeline. A ClusterRole that
-  # already exists is patched by name, so escalate/bind can be limited to the names below. A ClusterRole that does not exist is
-  # created with a POST, which has no name, so named rules cannot match. The ClusterRoles are therefore pre-created empty
-  # in ibm-cpd.yaml (applied by a cluster admin together with this file) and the pipeline fills them in.
-  # They hold permissions the pipeline does not (nodes, ibmlicensings, secrets delete, nonResourceURLs, ...).
+  # Cloud Pak for Data (CP4D >= 5.4.0, Helm): the *-cluster-scoped charts are applied by the pipeline (kubernetes.core.k8s). They create
+  # ClusterRoles that grant more than the pipeline holds (nodes, webhooks, CRDs, secrets, ...), which needs escalate, and
+  # ClusterRoleBindings to them, which needs bind. Neither can be limited by name: the chart ClusterRole names change with the CPD
+  # version and with cpd_operators_namespace, and a create request carries no name.
+  # NOTE: unnamed escalate/bind on clusterroles lets the pipeline service account grant itself any permission cluster-wide.
   - apiGroups:
       - rbac.authorization.k8s.io
     resources:
       - clusterroles
-    resourceNames:
-      - ibm-license-service
-      - ibm-license-service-restricted
-      - ibm-licensing-default-reader
-      - ibm-licensing-operator
-      - ibm-licensing-opreqs-role
-      - postgresql-operator-controller-manager-ibm-cpd-operators
-      - subscriptions.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-      - imagecatalogs.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-      - publications.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-      - clusterimagecatalogs.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-      - databases.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-      - clusters.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-      - poolers.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-      - scheduledbackups.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-      - backups.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-      - failoverquorums.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
     verbs:
       - escalate
       - bind
 
-  # postgresql chart admission webhooks. A missing webhook configuration cannot be created by name, so they are pre-created empty in ibm-cpd.yaml.
+  # Admission webhook configurations created by the postgresql and ibm-pg-operator charts
   - apiGroups:
       - admissionregistration.k8s.io
     resources:
       - mutatingwebhookconfigurations
-    resourceNames:
-      - postgresql-operator-mutating-webhook-configuration-ibm-cpd-operators
-    verbs:
-      - get
-      - patch
-      - update
-  - apiGroups:
-      - admissionregistration.k8s.io
-    resources:
       - validatingwebhookconfigurations
-    resourceNames:
-      - postgresql-operator-validating-webhook-configuration-ibm-cpd-operators
     verbs:
       - get
+      - create
       - patch
       - update
 
-  # IBMLicensing CR "instance" is cluster-scoped and created by the ibm-licensing-cluster-scoped chart. create cannot be limited by name.
+  # IBMLicensing CR "instance" is cluster-scoped and created by the ibm-licensing-cluster-scoped chart
   - apiGroups:
       - operator.ibm.com
     resources:

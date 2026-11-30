@@ -135,16 +135,22 @@ rules:
       - create
       - patch
       - update
-  # Ibmcpd CR (OLM install path, CP4D < 5.4.0)
+  # CPD custom resources (Ibmcpd, ZenService, ZenExtension, service CRs). Used by the OLM install path (CP4D < 5.4.0), where the
+  # operators are installed through OLM and nothing aggregates these CRs into admin. Same scope as the nss-managed-role that
+  # authorize-user-cpd-admin.yml creates in this namespace.
   - apiGroups:
-      - cpd.ibm.com
+      - "*"
     resources:
-      - ibmcpds
+      - "*"
     verbs:
+      - create
+      - delete
       - get
       - list
-      - create
       - patch
+      - update
+      - watch
+      - deletecollection
   # authorize-user-cpd-admin.yml applies cp4d cpd_platform/rbac.yml.j2 into this namespace, creating Roles and
   # RoleBindings, and `oc adm policy add-role-to-user admin` creates a RoleBinding to the admin ClusterRole
   - apiGroups:
@@ -230,127 +236,83 @@ rules:
       - escalate
       - bind
 ---
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+# IBM Licensing operator on the OLM install path (CP4D < 5.4.0): OperatorGroup and Subscription in cs-control
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: RoleBinding
 metadata:
-  name: ibm-license-service
-rules: []
+  name: mas:{{ mas_instance_id }}:install-pipeline:cs-control
+  namespace: cs-control
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:cs-control
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
 ---
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: Role
 metadata:
-  name: ibm-license-service-restricted
-rules: []
+  name: mas:{{ mas_instance_id }}:install-pipeline:cs-control
+  namespace: cs-control
+rules:
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+      - update
+  # Wait for the ibm-licensing-operator and ibm-licensing-service-instance rollouts
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+      - list
 ---
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+# install-cpfs.yml (OLM install path, CP4D < 5.4.0) backs up, deletes and recreates the common-service-maps ConfigMap
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: RoleBinding
 metadata:
-  name: ibm-licensing-default-reader
-rules: []
+  name: mas:{{ mas_instance_id }}:install-pipeline:kube-public
+  namespace: kube-public
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:kube-public
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
 ---
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: Role
 metadata:
-  name: ibm-licensing-operator
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: ibm-licensing-opreqs-role
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: postgresql-operator-controller-manager-ibm-cpd-operators
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: subscriptions.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: imagecatalogs.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: publications.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: clusterimagecatalogs.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: databases.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: clusters.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: poolers.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: scheduledbackups.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: backups.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: failoverquorums.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
-rules: []
----
-# Placeholder: the pipeline SA patches this webhook configuration by name instead of creating it
-apiVersion: admissionregistration.k8s.io/v1
-kind: MutatingWebhookConfiguration
-metadata:
-  name: postgresql-operator-mutating-webhook-configuration-ibm-cpd-operators
-webhooks: []
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingWebhookConfiguration
-metadata:
-  name: postgresql-operator-validating-webhook-configuration-ibm-cpd-operators
-webhooks: []
+  name: mas:{{ mas_instance_id }}:install-pipeline:kube-public
+  namespace: kube-public
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    resourceNames:
+      - common-service-maps
+    verbs:
+      - get
+      - patch
+      - update
+      - delete
+  # create cannot be limited by name
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - create
