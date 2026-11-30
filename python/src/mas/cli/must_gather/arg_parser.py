@@ -154,7 +154,7 @@ slsGroup.add_argument(
     "--sls-namespaces",
     type=str,
     default=None,
-    help="Limit must-gather to a list of SLS namespaces (comma-separated list), note that --mas-instance-ids does not apply to SLS",
+    help="Collect these SLS namespaces (comma-separated list) instead of the SLS bound to the MAS instances",
 )
 
 # AI Service Content Controls group
