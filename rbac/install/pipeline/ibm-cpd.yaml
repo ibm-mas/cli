@@ -229,3 +229,38 @@ rules:
     verbs:
       - escalate
       - bind
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ibm-license-service
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ibm-license-service-restricted
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ibm-licensing-default-reader
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ibm-licensing-operator
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ibm-licensing-opreqs-role
+rules: []

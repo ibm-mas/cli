@@ -160,11 +160,11 @@ rules:
       - edit
       - view
 
-  # Cloud Pak for Data (CP4D >= 5.4.0, Helm): the ibm-licensing-cluster-scoped chart is applied with server-side apply, so
-  # every request carries the object name and escalate/bind can be limited to the ClusterRoles the chart renders.
+  # Cloud Pak for Data (CP4D >= 5.4.0, Helm): the ibm-licensing-cluster-scoped chart is applied by the pipeline. A ClusterRole that
+  # already exists is patched by name, so escalate/bind can be limited to the names below. A ClusterRole that does not exist is
+  # created with a POST, which has no name, so named rules cannot match. The ClusterRoles are therefore pre-created empty
+  # in ibm-cpd.yaml (applied by a cluster admin together with this file) and the pipeline fills them in.
   # They hold permissions the pipeline does not (nodes, ibmlicensings, secrets delete, nonResourceURLs, ...).
-  # create/patch/get on clusterroles and clusterrolebindings already come from clusterrole-grafana5.yaml,
-  # and create/patch on customresourcedefinitions from clusterrole-mongoce.yaml.
   - apiGroups:
       - rbac.authorization.k8s.io
     resources:
@@ -179,15 +179,14 @@ rules:
       - escalate
       - bind
 
-  # IBMLicensing CR "instance" is cluster-scoped, created by the ibm-licensing-cluster-scoped chart
+  # IBMLicensing CR "instance" is cluster-scoped and created by the ibm-licensing-cluster-scoped chart. create cannot be limited by name.
   - apiGroups:
       - operator.ibm.com
     resources:
       - ibmlicensings
-    resourceNames:
-      - instance
     verbs:
       - get
+      - list
       - create
       - patch
       - update
