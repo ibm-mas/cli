@@ -535,6 +535,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
             "v9-261029-amd64",
         ]
         self.promptForListSelect("Select catalog version", catalogOptions, "mas_catalog_version", default=1)
+
     def checkCatalog(self) -> None:
         """Validate the chosen catalog against the current cluster state.
 
