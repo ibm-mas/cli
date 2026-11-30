@@ -87,6 +87,11 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
+  name: ibm-licensing
+---
+apiVersion: v1
+kind: Namespace
+metadata:
   name: db2u
 ---
 apiVersion: v1

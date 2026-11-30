@@ -160,6 +160,38 @@ rules:
       - edit
       - view
 
+  # Cloud Pak for Data (CP4D >= 5.4.0, Helm): the ibm-licensing-cluster-scoped chart is applied with server-side apply, so
+  # every request carries the object name and escalate/bind can be limited to the ClusterRoles the chart renders.
+  # They hold permissions the pipeline does not (nodes, ibmlicensings, secrets delete, nonResourceURLs, ...).
+  # create/patch/get on clusterroles and clusterrolebindings already come from clusterrole-grafana5.yaml,
+  # and create/patch on customresourcedefinitions from clusterrole-mongoce.yaml.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    resourceNames:
+      - ibm-license-service
+      - ibm-license-service-restricted
+      - ibm-licensing-default-reader
+      - ibm-licensing-operator
+      - ibm-licensing-opreqs-role
+    verbs:
+      - escalate
+      - bind
+
+  # IBMLicensing CR "instance" is cluster-scoped, created by the ibm-licensing-cluster-scoped chart
+  - apiGroups:
+      - operator.ibm.com
+    resources:
+      - ibmlicensings
+    resourceNames:
+      - instance
+    verbs:
+      - get
+      - create
+      - patch
+      - update
+
   # Cert-manager ClusterIssuer for cluster-wide TLS (MAS 9.2+)
   - apiGroups:
       - cert-manager.io

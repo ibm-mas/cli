@@ -70,6 +70,14 @@ rules:
       - update
       - watch
       - deletecollection
+  # CPD charts create Roles/RoleBindings that grant more than the pipeline holds (e.g. `use` on SCCs)
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    verbs:
+      - escalate
+      - bind
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -156,12 +164,68 @@ rules:
       - roles
     verbs:
       - escalate
-  # rbac.yml.j2 also creates a RoleBinding to nss-managed-role-from-* (a Role, not a ClusterRole), which needs bind on that Role.
+  # RoleBindings to Roles the pipeline does not hold (nss-managed-role-from-*, the CPD chart Roles)
   - apiGroups:
       - rbac.authorization.k8s.io
     resources:
       - roles
-    resourceNames:
-      - nss-managed-role-from-ibm-cpd-operators
     verbs:
+      - bind
+---
+# The pipeline SA administers the Cloud Pak for Data namespaces
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-cpd-admin
+  namespace: ibm-cpd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-licensing-admin
+  namespace: ibm-licensing
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-licensing
+  namespace: ibm-licensing
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-licensing
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-licensing
+  namespace: ibm-licensing
+rules:
+  # The ibm-licensing-cluster-scoped chart creates Roles (operatorgroups, servicemonitors, ibmlicensings, ...) that `admin` does not hold
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    verbs:
+      - escalate
       - bind
