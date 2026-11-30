@@ -125,7 +125,6 @@ optionalParams = [
     "db2u_kind",
     # CP4D
     "cpd_product_version",
-    "cpd_install_cognos",
     "cpd_install_ws",
     "cpd_install_wml",
     "cpd_install_ae",
@@ -152,7 +151,6 @@ optionalParams = [
     "cos_bucket_name",
     # Attachments
     "mas_manage_attachments_provider",
-    "mas_manage_attachment_configuration_mode",
     # ECK
     "eck_action",
     "eck_enable_logstash",

@@ -23,7 +23,6 @@ DB2_TYPES = ["db2wh", "db2oltp"]
 TAINT_EFFECTS = ["NoSchedule", "PreferNoSchedule", "NoExecute"]
 UPGRADE_TYPES = ["regularUpgrade", "onlineUpgrade"]
 ATTACHMENT_PROVIDERS = ["filestorage", "ibm", "aws"]
-ATTACHMENT_MODES = ["cr", "db"]
 FACILITIES_SIZES = ["small", "medium", "large"]
 FACILITIES_APPOMUPGRADEMODE = ["manual", "load-only", "automatic"]
 IMAGE_PULL_POLICIES = ["IfNotPresent", "Always"]
@@ -804,15 +803,6 @@ manageArgGroup.add_argument(
     metavar="{filestorage,ibm,aws}",
 )
 manageArgGroup.add_argument(
-    "--manage-attachments-mode",
-    dest="mas_manage_attachment_configuration_mode",
-    required=False,
-    help="How attachment properties will be configured in Manage",
-    choices=ATTACHMENT_MODES,
-    metavar="{cr,db}",
-)
-
-manageArgGroup.add_argument(
     "--manage-aiservice-instance-id",
     dest="manage_bind_aiservice_instance_id",
     required=False,
@@ -1236,21 +1226,13 @@ aiServiceArgGroup.add_argument(
 # -----------------------------------------------------------------------------
 cpdAppsArgGroup = installArgParser.add_argument_group(
     "IBM Cloud Pak for Data",
-    "Configure IBM Cloud Pak for Data applications including Watson Studio, Watson Machine Learning, Watson Discovery, Analytics Engine (Spark), Cognos Analytics, SPSS Modeler, and Canvas Base.",
+    "Configure IBM Cloud Pak for Data",
 )
 cpdAppsArgGroup.add_argument(
     "--cp4d-version",
     dest="cpd_product_version",
     required=False,
     help="Product version of CP4D to use",
-)
-cpdAppsArgGroup.add_argument(
-    "--cp4d-install-cognos",
-    dest="cpd_install_cognos",
-    required=False,
-    help="Add Cognos as part of Cloud Pak for Data",
-    action="store_const",
-    const="install",
 )
 cpdAppsArgGroup.add_argument(
     "--cp4d-install-ws",
