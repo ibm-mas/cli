@@ -175,9 +175,42 @@ rules:
       - ibm-licensing-default-reader
       - ibm-licensing-operator
       - ibm-licensing-opreqs-role
+      - postgresql-operator-controller-manager-ibm-cpd-operators
+      - subscriptions.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+      - imagecatalogs.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+      - publications.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+      - clusterimagecatalogs.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+      - databases.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+      - clusters.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+      - poolers.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+      - scheduledbackups.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+      - backups.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+      - failoverquorums.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
     verbs:
       - escalate
       - bind
+
+  # postgresql chart admission webhooks. A missing webhook configuration cannot be created by name, so they are pre-created empty in ibm-cpd.yaml.
+  - apiGroups:
+      - admissionregistration.k8s.io
+    resources:
+      - mutatingwebhookconfigurations
+    resourceNames:
+      - postgresql-operator-mutating-webhook-configuration-ibm-cpd-operators
+    verbs:
+      - get
+      - patch
+      - update
+  - apiGroups:
+      - admissionregistration.k8s.io
+    resources:
+      - validatingwebhookconfigurations
+    resourceNames:
+      - postgresql-operator-validating-webhook-configuration-ibm-cpd-operators
+    verbs:
+      - get
+      - patch
+      - update
 
   # IBMLicensing CR "instance" is cluster-scoped and created by the ibm-licensing-cluster-scoped chart. create cannot be limited by name.
   - apiGroups:

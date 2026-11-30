@@ -264,3 +264,93 @@ kind: ClusterRole
 metadata:
   name: ibm-licensing-opreqs-role
 rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: postgresql-operator-controller-manager-ibm-cpd-operators
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: subscriptions.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: imagecatalogs.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: publications.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: clusterimagecatalogs.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: databases.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: clusters.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: poolers.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: scheduledbackups.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: backups.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA cannot create this ClusterRole (it would need unnamed escalate); it patches it instead
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: failoverquorums.postgresql.k8s.enterprisedb.io-v1-ibm-cpd-operators-edit
+rules: []
+---
+# Placeholder: the pipeline SA patches this webhook configuration by name instead of creating it
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingWebhookConfiguration
+metadata:
+  name: postgresql-operator-mutating-webhook-configuration-ibm-cpd-operators
+webhooks: []
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: postgresql-operator-validating-webhook-configuration-ibm-cpd-operators
+webhooks: []
