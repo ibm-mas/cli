@@ -49,7 +49,7 @@ from mas.devops.tekton import (
     lookupPipelineStorageClass,
     prepareUpgradeSecrets,
 )
-from mas.devops.pre_install import applyPreInstallMASRBAC
+from mas.devops.pre_install import applyPreInstallMASRBAC, permissionCheckForRBAC
 from ..rbac_utils import evaluatePreinstallRBACAccess
 
 logger = logging.getLogger(__name__)
@@ -257,11 +257,18 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
             self.checkRoutingModeForUpgrade(instanceId, currentChannel)
 
         detectedMode = None
+        skipRBAC = knownChannel and self.skipPreInstallRBAC(instanceId)
 
-        # Determine admin mode based on upgrade path
-        if knownChannel and isVersionEqualOrAfter("9.3.0", self.nextChannel) and currentChannel and isVersionEqualOrAfter("9.2.0", currentChannel):
+        # Determine admin mode based on upgrade path (skipped when the user cannot apply pre-install RBAC)
+        if (
+            not skipRBAC
+            and knownChannel
+            and isVersionEqualOrAfter("9.3.0", self.nextChannel)
+            and currentChannel
+            and isVersionEqualOrAfter("9.2.0", currentChannel)
+        ):
             detectedMode = getPermissionMode(self.dynamicClient, instanceId)
-        elif knownChannel and self.nextChannel.startswith("9.2"):
+        elif not skipRBAC and knownChannel and self.nextChannel.startswith("9.2"):
             detectedMode = "cluster"
 
         # Evaluate RBAC access — stored so launchUpgrade() can apply the
@@ -285,6 +292,36 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
         # existing config-pvc created at install time) so the review screen
         # summary and the generated non-interactive command include it
         self.configPipelineStorageClass(instanceId)
+
+    def skipPreInstallRBAC(self, instanceId: str) -> bool:
+        """Return True when the current user lacks cluster-admin level permissions and pre-install RBAC must be skipped.
+
+        Uses the same SelfSubjectAccessReview checks as ``evaluatePreinstallRBACAccess`` (create namespaces,
+        create/update clusterroles and clusterrolebindings).  A user who has them continues through the normal
+        detection and apply flow.  A user who does not cannot apply the pre-install RBAC, nor read the cluster
+        RBAC needed to detect the permission mode, so both steps are skipped and the user is warned to ask a
+        cluster administrator to apply the pre-install RBAC for the instance.
+        """
+        # Pre-install RBAC only applies when upgrading to 9.2.0 or later
+        if not self.nextChannel or not isVersionEqualOrAfter("9.2.0", self.nextChannel):
+            return False
+
+        if all(result["allowed"] for result in permissionCheckForRBAC(self.dynamicClient)):
+            return False
+
+        logger.warning("Current user does not have cluster-admin level permissions: skipping pre-install RBAC detection and apply")
+        self.printH1("Pre-Install RBAC Configuration")
+        self.printWarning(
+            f"The current user does not have permission to apply the pre-install RBAC, so this step has been skipped. "
+            f"Ask your OpenShift cluster administrator to apply the pre-install RBAC for instance '{instanceId}' before upgrading."
+        )
+        self.printDescription(
+            [
+                "The administrator can apply it with:",
+                f"  mas pre-install --mas-instance-id {instanceId} --mas-channel {self.nextChannel} --admin-mode <cluster|namespaced>",
+            ]
+        )
+        return True
 
     def licenseAcceptancePending(self) -> bool:
         """Return True when the target release's license still needs accepting.
@@ -1132,14 +1169,21 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
         self.checkRoutingModeForUpgrade(instanceId, currentChannel)
 
         detectedMode = None
+        skipRBAC = self.skipPreInstallRBAC(instanceId)
 
-        # Determine admin mode based on upgrade path
-        if self.nextChannel and isVersionEqualOrAfter("9.3.0", self.nextChannel) and currentChannel and isVersionEqualOrAfter("9.2.0", currentChannel):
+        # Determine admin mode based on upgrade path (skipped when the user cannot apply pre-install RBAC)
+        if (
+            not skipRBAC
+            and self.nextChannel
+            and isVersionEqualOrAfter("9.3.0", self.nextChannel)
+            and currentChannel
+            and isVersionEqualOrAfter("9.2.0", currentChannel)
+        ):
             # Upgrading TO 9.3.x+ FROM 9.2.x+: detect existing permission mode
             logger.info(f"Upgrading from {currentChannel} to {self.nextChannel}: detecting existing permission mode")
             detectedMode = getPermissionMode(self.dynamicClient, instanceId)
 
-        elif self.nextChannel and self.nextChannel.startswith("9.2"):
+        elif not skipRBAC and self.nextChannel and self.nextChannel.startswith("9.2"):
             # Upgrading TO 9.2.x: default to cluster mode
             # (covers both 9.1.x→9.2.x and 9.2.x-feature→9.2.x)
             logger.info("Upgrading to 9.2.x: defaulting to cluster mode")
