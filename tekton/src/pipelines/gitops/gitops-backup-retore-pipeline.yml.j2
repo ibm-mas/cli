@@ -38,6 +38,9 @@ spec:
     - name: sls_service
       type: string
       default: ""
+    - name: db2_restore_timestamp
+      type: string
+      default: ""
 
 
   workspaces:
@@ -124,3 +127,6 @@ spec:
           value: $(params.db2u_config)
         - name: sls_service
           value: $(params.sls_service)
+        - name: db2_restore_timestamp
+          value: $(params.db2_restore_timestamp)
+

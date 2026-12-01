@@ -38,6 +38,9 @@ spec:
     - name: sls_service
       type: string
       default: ""
+    - name: db2_restore_timestamp
+      type: string
+      default: ""
 
   stepTemplate:
     env:
@@ -65,6 +68,8 @@ spec:
         value: $(params.db2u_config)
       - name: SLS_SERVICE
         value: $(params.sls_service)
+      - name: DB2_RESTORE_TIMESTAMP
+        value: $(params.db2_restore_timestamp)
     envFrom:
       - configMapRef:
           name: environment-properties
@@ -92,6 +97,7 @@ spec:
             --atlas-project-id "$ATLAS_PROJECT_ID" \
             --db2u-config "$DB2U_CONFIG" \
             --sls-service "$SLS_SERVICE" \
+            --db2-restore-timestamp "$DB2_RESTORE_TIMESTAMP" \
             --dir /workspace/gitops-invoke-restore-aap
 
           exit $?
