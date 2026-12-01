@@ -15,6 +15,7 @@ resources:
   - pipeline/clusterrole.yaml
   - pipeline/clusterrole-dro.yaml
   - pipeline/clusterrole-grafana5.yaml
+  - pipeline/clusterrole-ibm-cpd.yaml
   - pipeline/clusterrole-mongoce.yaml
   - pipeline/db2u.yaml
   - pipeline/eck.yaml
