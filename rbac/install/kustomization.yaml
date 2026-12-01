@@ -12,7 +12,9 @@ resources:
   - user/serviceaccount.yaml
   # Install Pipeline RBAC
   - pipeline/cert-manager-operator.yaml
+  - pipeline/cert-manager.yaml
   - pipeline/clusterrole.yaml
+  - pipeline/clusterrole-dns-scc.yaml
   - pipeline/clusterrole-dro.yaml
   - pipeline/clusterrole-grafana5.yaml
   - pipeline/clusterrole-ibm-cpd.yaml
@@ -37,6 +39,7 @@ resources:
   - pipeline/openshift-nfd.yaml
   - pipeline/openshift-operators.yaml
   - pipeline/openshift-serverless.yaml
+  - pipeline/openshift-storage.yaml
   - pipeline/redhat-marketplace.yaml
   - pipeline/redhat-ods-operator.yaml
   - pipeline/scc.yaml

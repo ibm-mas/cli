@@ -93,3 +93,11 @@ rules:
       - list
       - patch
       - create
+  # --eck-enable-logstash and Filebeat: "oc adm policy add-scc-to-user anyuid|hostaccess|privileged -z <sa> -n eck"
+  # creates a RoleBinding to the SCC ClusterRole and updates it on re-run.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - rolebindings
+    verbs:
+      - update

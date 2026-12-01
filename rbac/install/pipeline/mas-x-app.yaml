@@ -116,21 +116,13 @@ rules:
       - watch
 
   # Security context constraints for applications
+  # (SCC get/create/patch for visualinspection is cluster-scoped, see clusterrole-dns-scc.yaml)
   - apiGroups:
       - security.openshift.io
     resources:
       - securitycontextconstraints
     verbs:
       - use
-  # Visualinspection requires this permissions
-  - apiGroups:
-      - security.openshift.io
-    resources:
-      - securitycontextconstraints
-    verbs:
-      - get
-      - create
-      - patch
 ---
 # Maximo Manage Application
 apiVersion: rbac.authorization.k8s.io/v1
