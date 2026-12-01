@@ -27,12 +27,3 @@ rules:
     verbs:
       - get
 
-  # MAS upgrade detects the pre-install permission mode (namespaced) by looking for this role
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - roles
-    verbs:
-      - get
-    resourceNames:
-      - mas:{{ mas_instance_id }}:core:coreapi:openshift-marketplace

@@ -53,19 +53,3 @@ rules:
     resourceNames:
       - ibm-entitlement
 
-  # MAS upgrade detects the pre-install permission mode (minimal) by looking for the essential roles
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - roles
-    verbs:
-      - get
-    resourceNames:
-      - mas:{{ mas_instance_id }}:core:suite:manage:essential
-      - mas:{{ mas_instance_id }}:core:suite:iot:essential
-      - mas:{{ mas_instance_id }}:core:suite:monitor:essential
-      - mas:{{ mas_instance_id }}:core:suite:predict:essential
-      - mas:{{ mas_instance_id }}:core:suite:arcgis:essential
-      - mas:{{ mas_instance_id }}:core:suite:facilities:essential
-      - mas:{{ mas_instance_id }}:core:suite:optimizer:essential
-      - mas:{{ mas_instance_id }}:core:suite:visualinspection:essential
