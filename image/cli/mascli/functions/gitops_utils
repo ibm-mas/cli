@@ -599,6 +599,9 @@ function manage_customer_mref_password() {
 }
 
 # Mirrors a branch that was just pushed to the primary GitOps repo to a second GitHub instance repo.
+# Each attempt first pulls (rebase) the branch from the mirror, if it exists there, and then pushes, so
+# commits made directly on the mirror do not cause the push to be rejected. The local clone is reset to
+# its original commit afterwards so the caller never sees mirror-only changes.
 # Callers must only call this when GHE_MIRROR_URL is set. It never fails the caller: a mirror failure
 # is logged as a warning so it can not block the primary GitOps flow.
 #
@@ -626,25 +629,49 @@ function mirror_push_to_secondary_remote() {
   local mirror_rc=1
   local m
 
-  echo ""
-  echo "$(logts) git push ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
-  echo "-------------------------------------------------"
+  # Remember where the primary push left the clone so it can be restored after mirroring
+  local ORIG_HEAD
+  ORIG_HEAD=$(git -C "${MIRROR_REPO_DIR}" rev-parse HEAD)
+
   for (( m=1; m<=mirror_retries; m++ )); do
-    # Mask the PAT in any git output
+    # Step 1: pull first, but only if the branch already exists on the mirror
+    echo ""
+    echo "$(logts) git pull --rebase ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
+    echo "-------------------------------------------------"
+    if git -C "${MIRROR_REPO_DIR}" ls-remote --exit-code --heads "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" > /dev/null 2>&1; then
+      # Mask the PAT in any git output
+      git -C "${MIRROR_REPO_DIR}" pull --rebase "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" 2>&1 | sed "s/${GHC_GITHUB_PAT}/****/g"
+      if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
+        echo "$(logts) mirror: pull --rebase failed, aborting rebase"
+        git -C "${MIRROR_REPO_DIR}" rebase --abort > /dev/null 2>&1
+      fi
+    else
+      echo "$(logts) mirror: branch ${MIRROR_BRANCH} does not exist on the mirror yet, nothing to pull"
+    fi
+
+    # Step 2: push
+    echo ""
+    echo "$(logts) git push ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
+    echo "-------------------------------------------------"
     git -C "${MIRROR_REPO_DIR}" push "${MIRROR_AUTH_URL}" \
       "refs/heads/${MIRROR_BRANCH}:refs/heads/${MIRROR_BRANCH}" 2>&1 | sed "s/${GHC_GITHUB_PAT}/****/g"
     mirror_rc=${PIPESTATUS[0]}
     if [[ ${mirror_rc} -eq 0 ]]; then
       echo "$(logts) mirror: pushed ${MIRROR_BRANCH} to ${MIRROR_URL}"
-      return 0
+      break
     fi
     if (( m < mirror_retries )); then
-      echo "$(logts) mirror: push attempt ${m} of ${mirror_retries} failed (rc: ${mirror_rc}), retry in ${mirror_delay}s"
+      echo "$(logts) mirror: attempt ${m} of ${mirror_retries} failed (rc: ${mirror_rc}), retry in ${mirror_delay}s"
       sleep ${mirror_delay}
     fi
   done
 
-  echo "$(logts) WARNING: mirror: failed to push ${MIRROR_BRANCH} to ${MIRROR_URL} (rc: ${mirror_rc}), continuing"
+  # Restore the clone to the commit the primary push left it on
+  git -C "${MIRROR_REPO_DIR}" reset --hard "${ORIG_HEAD}" > /dev/null 2>&1
+
+  if [[ ${mirror_rc} -ne 0 ]]; then
+    echo "$(logts) WARNING: mirror: failed to push ${MIRROR_BRANCH} to ${MIRROR_URL} (rc: ${mirror_rc}), continuing"
+  fi
   return 0
 }
 
