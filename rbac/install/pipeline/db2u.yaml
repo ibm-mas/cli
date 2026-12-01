@@ -131,3 +131,14 @@ rules:
       - create
       - patch
       - list
+      - delete
+
+  # --db2-timezone: "oc set env sts <db2u engine statefulset> TZ=<tz>" patches the Db2u statefulset
+  - apiGroups:
+      - apps
+    resources:
+      - statefulsets
+    verbs:
+      - get
+      - list
+      - patch

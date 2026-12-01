@@ -73,6 +73,14 @@ rules:
       - watch
       - create
       - patch
+  # MongoDB upgrade: "oc patch deployment mongodb-kubernetes-operator --subresource=scale"
+  - apiGroups:
+      - apps
+    resources:
+      - deployments/scale
+    verbs:
+      - get
+      - patch
   - apiGroups:
       - cert-manager.io
     resources:
