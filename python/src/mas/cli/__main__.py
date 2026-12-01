@@ -9,6 +9,7 @@
 # *****************************************************************************
 
 import logging
+from os import environ
 from sys import argv
 
 from jinja2.exceptions import TemplateNotFound
@@ -93,10 +94,11 @@ def main() -> None:
             app.printBanner()
             raise SystemExit(app.uninstall(argv[2:]))
         if function == "update":
-            if not any(arg.startswith("-") for arg in argv[2:]):
+            if not any(arg.startswith("-") for arg in argv[2:]) and not environ.get("MAS_CLI_NO_TUI"):
                 # Bare invocation — launch the Textual TUI workflow. Any
                 # command-line flags fall through to the classic CLI path so
                 # that nothing the TUI does not yet support is silently ignored.
+                # Set MAS_CLI_NO_TUI=1 to use the classic interactive prompts instead.
                 from mas.cli.tui.shell import serveTuiMode
 
                 serveTuiMode("update", argv[2:])
