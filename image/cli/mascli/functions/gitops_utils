@@ -598,6 +598,57 @@ function manage_customer_mref_password() {
   fi
 }
 
+# Mirrors a branch that was just pushed to the primary GitOps repo to a second GitHub instance
+# (e.g. ibm.ghe.com/sw-gitops/maximo-test).
+# This is a no-op unless MIRROR_GITHUB_PAT and MIRROR_GITHUB_HOST are both set, and it never fails the
+# caller: a mirror failure is logged as a warning so it can not block the primary GitOps flow.
+#
+# Environment variables:
+#   MIRROR_GITHUB_PAT  - PAT for the mirror GitHub instance (required to enable mirroring)
+#   MIRROR_GITHUB_HOST - host of the mirror GitHub instance, e.g. ibm.ghe.com (required to enable mirroring)
+#   MIRROR_GITHUB_ORG  - org of the mirror repo, e.g. sw-gitops (default: the primary GITHUB_ORG)
+#   MIRROR_GITHUB_REPO - mirror repo name, e.g. maximo-test (default: the primary GITHUB_REPO)
+#
+# Parameters:
+#   $1 - local git repo directory
+#   $2 - branch to mirror
+function mirror_push_to_secondary_remote() {
+  local MIRROR_REPO_DIR="$1"
+  local MIRROR_BRANCH="$2"
+
+  if [[ -z "${MIRROR_GITHUB_PAT}" || -z "${MIRROR_GITHUB_HOST}" ]]; then
+    return 0
+  fi
+
+  local MIRROR_ORG="${MIRROR_GITHUB_ORG:-${GITHUB_ORG}}"
+  local MIRROR_REPO="${MIRROR_GITHUB_REPO:-${GITHUB_REPO}}"
+  local mirror_retries=3
+  local mirror_delay=10
+  local mirror_rc=1
+  local m
+
+  echo ""
+  echo "$(logts) git push https://git:****@${MIRROR_GITHUB_HOST}/${MIRROR_ORG}/${MIRROR_REPO}.git ${MIRROR_BRANCH} (mirror)"
+  echo "-------------------------------------------------"
+  for (( m=1; m<=mirror_retries; m++ )); do
+    # Mask the PAT in any git output
+    git -C "${MIRROR_REPO_DIR}" push "https://git:${MIRROR_GITHUB_PAT}@${MIRROR_GITHUB_HOST}/${MIRROR_ORG}/${MIRROR_REPO}.git" \
+      "refs/heads/${MIRROR_BRANCH}:refs/heads/${MIRROR_BRANCH}" 2>&1 | sed "s/${MIRROR_GITHUB_PAT}/****/g"
+    mirror_rc=${PIPESTATUS[0]}
+    if [[ ${mirror_rc} -eq 0 ]]; then
+      echo "$(logts) mirror: pushed ${MIRROR_BRANCH} to ${MIRROR_GITHUB_HOST}/${MIRROR_ORG}/${MIRROR_REPO}"
+      return 0
+    fi
+    if (( m < mirror_retries )); then
+      echo "$(logts) mirror: push attempt ${m} of ${mirror_retries} failed (rc: ${mirror_rc}), retry in ${mirror_delay}s"
+      sleep ${mirror_delay}
+    fi
+  done
+
+  echo "$(logts) WARNING: mirror: failed to push ${MIRROR_BRANCH} to ${MIRROR_GITHUB_HOST}/${MIRROR_ORG}/${MIRROR_REPO} (rc: ${mirror_rc}), continuing"
+  return 0
+}
+
 function clone_target_git_repo() {
   GITHUB_HOST=$1
   GITHUB_ORG=$2
@@ -703,6 +754,7 @@ function save_to_target_git_repo() {
   
       if [ $return_code -eq 0 ]; then
         echo "git: Pushing changes to branch $GIT_BRANCH success"
+        mirror_push_to_secondary_remote "$PWD" "$GIT_BRANCH"
         sleep 10
         break
       fi
@@ -1249,6 +1301,7 @@ function git_push_with_retries {
       echo ""
       echo "git_push_with_retries: success"
       echo "================================================="
+      mirror_push_to_secondary_remote "${GITOPS_REPO_DIR}" "${GIT_BRANCH}"
       return 0
     fi
 
