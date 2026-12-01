@@ -318,7 +318,7 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
         self.printDescription(
             [
                 "The administrator can apply it with:",
-                f"  mas pre-install --mas-instance-id {instanceId} --mas-channel {self.nextChannel} --admin-mode <cluster|namespaced>",
+                f"  mas pre-install --mas-instance-id {instanceId} --mas-channel {self.nextChannel} --admin-mode [cluster|namespaced]",
             ]
         )
         return True

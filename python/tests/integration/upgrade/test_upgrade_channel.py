@@ -70,8 +70,8 @@ class TestUpgradeChannelLogic:
         Test regular upgrade: current=8.11.x, next=9.0.x
         Should pass masChannel="9.0.x" (the target channel) to ansible
         """
-        with patch("mas.devops.mas.getMasChannel", return_value="8.11.x"):
-            with patch("mas.devops.mas.getAppsSubscriptionChannel", return_value=[]):
+        with patch("mas.cli.upgrade.app.getMasChannel", return_value="8.11.x"):
+            with patch("mas.cli.upgrade.app.getAppsSubscriptionChannel", return_value=[]):
                 with patch("mas.devops.tekton.launchUpgradePipeline") as mock_launch:
                     with patch("mas.devops.tekton.installOpenShiftPipelines", return_value=True):
                         with patch("mas.devops.tekton.updateTektonDefinitions"):
@@ -99,8 +99,8 @@ class TestUpgradeChannelLogic:
         Test retry scenario: current=9.1.x, next=9.1.x (core upgraded, apps stuck on 9.0.x)
         Should pass masChannel="9.1.x" (the target channel, already reached by core) to ansible
         """
-        with patch("mas.devops.mas.getMasChannel", return_value="9.1.x"):
-            with patch("mas.devops.mas.getAppsSubscriptionChannel", return_value=[]):
+        with patch("mas.cli.upgrade.app.getMasChannel", return_value="9.1.x"):
+            with patch("mas.cli.upgrade.app.getAppsSubscriptionChannel", return_value=[]):
                 with patch("mas.devops.tekton.launchUpgradePipeline") as mock_launch:
                     with patch("mas.devops.tekton.installOpenShiftPipelines", return_value=True):
                         with patch("mas.devops.tekton.updateTektonDefinitions"):
@@ -130,8 +130,8 @@ class TestUpgradeChannelLogic:
         Test auto-determine: no --next-channel provided, current=8.11.x
         The CLI derives next=9.0.x from upgrade_path and passes it as the target channel
         """
-        with patch("mas.devops.mas.getMasChannel", return_value="8.11.x"):
-            with patch("mas.devops.mas.getAppsSubscriptionChannel", return_value=[]):
+        with patch("mas.cli.upgrade.app.getMasChannel", return_value="8.11.x"):
+            with patch("mas.cli.upgrade.app.getAppsSubscriptionChannel", return_value=[]):
                 with patch("mas.devops.tekton.launchUpgradePipeline") as mock_launch:
                     with patch("mas.devops.tekton.installOpenShiftPipelines", return_value=True):
                         with patch("mas.devops.tekton.updateTektonDefinitions"):
