@@ -14,55 +14,79 @@ from halo import Halo
 
 from ..cli import BaseApp
 from .argParser import setupRBACArgParser
+from mas.devops.mas import getInstalledApps
 from mas.devops.tekton import prepareInstallRBAC
 
 logger = logging.getLogger(__name__)
 
 
 class SetupRBACApp(BaseApp):
+    def _rbacBundleDir(self, action: str) -> str:
+        """Return the directory of the RBAC bundle for the MAS command (action) the RBAC is being created for."""
+        return {"install": self.installRBACDir, "upgrade": self.upgradeRBACDir}[action]
+
     def setupRBAC(self, argv):
         """
-        Create the minimal install RBAC resources for MAS installation.
+        Create the minimal RBAC resources for a MAS command (--action install or upgrade).
         This is intended to be used in cases where the user does not have permissions to create RBAC resources in the cluster.
-        The cluster admin create the necessary RBAC resources for them before they run the install command.
+        The cluster admin creates the necessary RBAC resources for them before they run the command.
         """
         self.args = setupRBACArgParser.parse_args(args=argv)
         self.noConfirm = self.args.no_confirm
 
+        action = self.args.action
+        instanceId = self.args.mas_instance_id
+        pipelineNamespace = f"mas-{instanceId}-pipelines"
+
+        # The bundles follow one naming pattern, so the names can be derived from the action:
+        # mas-<id>-<action>-user, mas-<id>-<action>-pipeline and mas-<id>-<action>-token
+        userSA = f"mas-{instanceId}-{action}-user"
+        pipelineSA = f"mas-{instanceId}-{action}-pipeline"
+        tokenSecret = f"mas-{instanceId}-{action}-token"
+
         self.printH1("Set Target OpenShift Cluster")
         self.connect()
 
-        instanceId = self.args.mas_instance_id
-        installUserSA = f"mas-{instanceId}-install-user"
-        installPipelineSA = f"mas-{instanceId}-install-pipeline"
-        pipelineNamespace = f"mas-{instanceId}-pipelines"
+        # Upgrade operates on an existing instance, so only the applications actually installed are included (the namespaces of
+        # the others do not exist).  Install creates everything, since the applications are not installed yet.
+        apps = None
+        if action == "upgrade":
+            apps = [app for app in getInstalledApps(self.dynamicClient, instanceId) if app != "core"]
 
-        self.printH1("Create RBAC resources for MAS installation")
+        self.printH1(f"Create RBAC resources for MAS {action}")
         self.printDescription(
             [
-                "This will apply the minimal install RBAC bundle for the target MAS instance." "",
-                "The bundle creates the fine-grained service accounts used to run 'mas install' and the install pipeline.",
+                f"This will apply the minimal {action} RBAC bundle for the target MAS instance.",
+                f"The bundle creates the fine-grained service accounts used to run 'mas {action}' and the {action} pipeline.",
             ]
         )
+        self.printSummary("Action", action)
         self.printSummary("Instance ID", instanceId)
-        self.printSummary("Install Pipeline Namespace", pipelineNamespace)
-        self.printSummary("Install User Service Account", installUserSA)
-        self.printSummary("Install Pipeline Service Account", installPipelineSA)
+        self.printSummary("Pipeline Namespace", pipelineNamespace)
+        self.printSummary("User Service Account", userSA)
+        self.printSummary("Pipeline Service Account", pipelineSA)
+        self.printSummary("Applications", ",".join(apps) if apps is not None else "all")
 
         with Halo(text=f"Applying RBAC resources for {instanceId}...", spinner=self.spinner) as h:
-            prepareInstallRBAC(dynClient=self.dynamicClient, namespace=pipelineNamespace, instanceId=instanceId, installRBACDir=self.installRBACDir)
-            h.stop_and_persist(symbol=self.successIcon, text=f"Install RBAC is ready for {instanceId}")
+            prepareInstallRBAC(
+                dynClient=self.dynamicClient,
+                namespace=pipelineNamespace,
+                instanceId=instanceId,
+                installRBACDir=self._rbacBundleDir(action),
+                apps=apps,
+            )
+            h.stop_and_persist(symbol=self.successIcon, text=f"{action.capitalize()} RBAC is ready for {instanceId}")
 
         self.printH1("Next Steps")
         self.printDescription(
             [
-                "The RBAC resources for the install pipeline have been created. "
-                "Use the service accounts created by this command to run MAS install without relying on cluster-admin permissions."
+                f"The RBAC resources for the {action} pipeline have been created. "
+                f"Use the service accounts created by this command to run MAS {action} without relying on cluster-admin permissions."
             ]
         )
         self.printHighlight(
             [
-                f"1. Log in using the '{installUserSA}' service account token",
-                f"2. Run 'mas install' with the '--service-account {installPipelineSA}' flag to use the '{installPipelineSA}' service account for the install pipeline",
+                f"1. Log in using the token in secret '{tokenSecret}' (namespace '{pipelineNamespace}') of the '{userSA}' service account",
+                f"2. Run 'mas {action}' with the '--service-account {pipelineSA}' flag to use the '{pipelineSA}' service account for the {action} pipeline",
             ]
         )

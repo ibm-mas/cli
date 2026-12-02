@@ -138,6 +138,10 @@ class BaseApp(PrintMixin, PromptMixin):
         if not path.isfile(path.join(self.installRBACDir, "kustomization.yaml")):
             logger.error(f"Could not find install RBAC bundle at {self.installRBACDir}, this is required for the setup-rbac command")
             self.installRBACDir = "/opt/app-root/src/rbac/install"
+        self.upgradeRBACDir: str = path.join(self.cliRootDir, "rbac", "upgrade")
+        if not path.isfile(path.join(self.upgradeRBACDir, "kustomization.yaml")):
+            logger.error(f"Could not find upgrade RBAC bundle at {self.upgradeRBACDir}, this is required for the setup-rbac command")
+            self.upgradeRBACDir = "/opt/app-root/src/rbac/upgrade"
         self.tektonDefsWithoutDigestPath: str = path.join(self.templatesDir, "ibm-mas-tekton.yaml")
         self.tektonDefsWithDigestPath: str = path.join(self.templatesDir, "ibm-mas-tekton-with-digest.yaml")
 
