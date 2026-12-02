@@ -20,7 +20,7 @@ from prompt_toolkit.completion import WordCompleter
 
 from halo import Halo
 
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+from kubernetes.dynamic.exceptions import ForbiddenError, NotFoundError, ResourceNotFoundError
 
 from ..cli import BaseApp
 from ..common.commandBuilder import offerCommandScript
@@ -546,16 +546,30 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
         if self.applyPreInstallMASRBAC and self.detectedMode:
             label = "Apply pre-install MAS RBAC"
             reporter.start(label)
-            self.selectedAppsForRBAC = getInstalledApps(self.dynamicClient, instanceId)
-            applyPreInstallMASRBAC(
-                dynClient=self.dynamicClient,
-                masVersion=".".join(self.nextChannel.split(".")[:2]),
-                masInstanceId=instanceId,
-                adminMode=self.detectedMode,
-                selectedApps=self.selectedAppsForRBAC,
-                rbacRootDir=self.getPreinstallRBACRootDir(),
-            )
-            reporter.success(label, f"Pre-install MAS RBAC applied for target version {self.nextChannel} (mode: {self.detectedMode})")
+            try:
+                self.selectedAppsForRBAC = getInstalledApps(self.dynamicClient, instanceId)
+            except ForbiddenError:
+                # Applying RBAC for core only would leave the installed apps without their RBAC, so skip it and don't block the upgrade
+                self.printWarning(
+                    f"Pre-install RBAC was not applied for MAS instance {instanceId} because the installed apps could not be determined "
+                    "(permission denied). Ask your OpenShift administrator to run 'mas pre-install' for it. "
+                    "See 'mas pre-install --help' for the --mas-channel, --admin-mode and --apps arguments."
+                )
+                reporter.success(
+                    label,
+                    "Skipped: unable to determine the installed apps (permission denied), pre-install RBAC was not applied - "
+                    "please reach out to cluster administrator to make sure pre-install RBAC is applied!",
+                )
+            else:
+                applyPreInstallMASRBAC(
+                    dynClient=self.dynamicClient,
+                    masVersion=".".join(self.nextChannel.split(".")[:2]),
+                    masInstanceId=instanceId,
+                    adminMode=self.detectedMode,
+                    selectedApps=self.selectedAppsForRBAC,
+                    rbacRootDir=self.getPreinstallRBACRootDir(),
+                )
+                reporter.success(label, f"Pre-install MAS RBAC applied for target version {self.nextChannel} (mode: {self.detectedMode})")
 
         # Stage 3: Prepare pipelines namespace
         reporter.start("Prepare pipelines namespace")
@@ -1188,20 +1202,29 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin):
 
             # Apply pre-install RBAC if user has permissions
             if self.applyPreInstallMASRBAC and detectedMode:
-                self.selectedAppsForRBAC = getInstalledApps(self.dynamicClient, instanceId)
-                rbacRootDir = self.getPreinstallRBACRootDir()
-                with Halo(text="Applying pre-install MAS RBAC for target version", spinner=self.spinner) as h:
-                    applyPreInstallMASRBAC(
-                        dynClient=self.dynamicClient,
-                        masVersion=".".join(self.nextChannel.split(".")[:2]),
-                        masInstanceId=instanceId,
-                        adminMode=detectedMode,
-                        selectedApps=self.selectedAppsForRBAC,
-                        rbacRootDir=rbacRootDir,
+                try:
+                    self.selectedAppsForRBAC = getInstalledApps(self.dynamicClient, instanceId)
+                except ForbiddenError:
+                    # Applying RBAC for core only would leave the installed apps without their RBAC, so skip it and don't block the upgrade
+                    self.printWarning(
+                        f"Pre-install RBAC was not applied for MAS instance {instanceId} because the installed apps could not be determined "
+                        "(permission denied). Ask your OpenShift administrator to run 'mas pre-install' for it. "
+                        "See 'mas pre-install --help' for the --mas-channel, --admin-mode and --apps arguments."
                     )
-                    h.stop_and_persist(
-                        symbol=self.successIcon, text=f"Pre-install MAS RBAC applied for target version {self.nextChannel} (mode: {detectedMode})"
-                    )
+                else:
+                    rbacRootDir = self.getPreinstallRBACRootDir()
+                    with Halo(text="Applying pre-install MAS RBAC for target version", spinner=self.spinner) as h:
+                        applyPreInstallMASRBAC(
+                            dynClient=self.dynamicClient,
+                            masVersion=".".join(self.nextChannel.split(".")[:2]),
+                            masInstanceId=instanceId,
+                            adminMode=detectedMode,
+                            selectedApps=self.selectedAppsForRBAC,
+                            rbacRootDir=rbacRootDir,
+                        )
+                        h.stop_and_persist(
+                            symbol=self.successIcon, text=f"Pre-install MAS RBAC applied for target version {self.nextChannel} (mode: {detectedMode})"
+                        )
 
             with Halo(text=f"Preparing namespace ({pipelinesNamespace})", spinner=self.spinner) as h:
                 createNamespace(self.dynamicClient, pipelinesNamespace)

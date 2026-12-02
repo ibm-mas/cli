@@ -21,7 +21,13 @@ Tests cover:
 
 from unittest.mock import Mock, patch
 import pytest
+from kubernetes.client.rest import ApiException
+from kubernetes.dynamic.exceptions import ForbiddenError
 from mas.cli.update.app import UpdateApp
+
+
+def _forbidden() -> ForbiddenError:
+    return ForbiddenError(ApiException(status=403, reason="Forbidden"))
 
 
 class TestShouldApplyRBACForInstance:
@@ -228,6 +234,59 @@ class TestEvaluatePreinstallRBACAccessForUpdate:
 
         # Should have logged error and printed warning
         assert self.app.applyPreInstallMASRBAC is False
+
+    @patch("mas.cli.update.app.listMasInstances")
+    def test_forbidden_channel_lookup_warns_and_names_instance(self, mock_list_instances):
+        """A 403 reading the OLM subscription is reported with the instance and the mas pre-install pointer, and the update continues"""
+        mock_list_instances.return_value = [{"metadata": {"name": "inst1"}, "status": {"versions": {"reconciled": "9.2.0-pre.stable+21734"}}}]
+        self.app.printWarning = Mock()
+
+        with patch.object(self.app, "shouldApplyRBACForInstance", side_effect=_forbidden()):
+            self.app.evaluatePreinstallRBACAccessForUpdate()
+
+        assert self.app.instancesNeedingRBAC == []
+        assert self.app.applyPreInstallMASRBAC is False
+        self.app.printWarning.assert_called_once()
+        message = self.app.printWarning.call_args[0][0]
+        assert "inst1" in message
+        assert "mas pre-install --mas-instance-id inst1" in message
+        assert "Failed to evaluate pre-install RBAC" not in message
+
+    @patch("mas.cli.update.app.evaluatePreinstallRBACAccess")
+    @patch("mas.cli.update.app.getMasChannel")
+    @patch("mas.cli.update.app.listMasInstances")
+    def test_forbidden_instance_does_not_stop_other_instances(self, mock_list_instances, mock_get_channel, mock_evaluate):
+        """A 403 on one instance must not hide an instance that can still be evaluated"""
+        mock_list_instances.return_value = [
+            {"metadata": {"name": "denied"}, "status": {"versions": {"reconciled": "9.2.0-pre.stable+1"}}},
+            {"metadata": {"name": "ok"}, "status": {"versions": {"reconciled": "9.2.0-pre.stable+2"}}},
+        ]
+        mock_get_channel.return_value = "9.2.x"
+        mock_evaluate.return_value = True
+        self.app.printWarning = Mock()
+
+        with patch.object(self.app, "shouldApplyRBACForInstance", side_effect=[_forbidden(), True]):
+            self.app.evaluatePreinstallRBACAccessForUpdate()
+
+        assert [i["id"] for i in self.app.instancesNeedingRBAC] == ["ok"]
+        assert self.app.applyPreInstallMASRBAC is True
+        assert "denied" in self.app.printWarning.call_args[0][0]
+
+    @patch("mas.cli.update.app.getPermissionMode")
+    @patch("mas.cli.update.app.getMasChannel")
+    @patch("mas.cli.update.app.listMasInstances")
+    def test_forbidden_admin_mode_detection_warns(self, mock_list_instances, mock_get_channel, mock_get_mode):
+        """A 403 while detecting the admin mode (9.3.0+ target) is handled the same way"""
+        mock_list_instances.return_value = [{"metadata": {"name": "inst1"}, "status": {"versions": {"reconciled": "9.3.0-pre.m1dev86"}}}]
+        mock_get_channel.return_value = "9.3.x"
+        mock_get_mode.side_effect = _forbidden()
+        self.app.printWarning = Mock()
+
+        with patch.object(self.app, "shouldApplyRBACForInstance", return_value=True):
+            self.app.evaluatePreinstallRBACAccessForUpdate()
+
+        assert self.app.instancesNeedingRBAC == []
+        assert "inst1" in self.app.printWarning.call_args[0][0]
 
 
 class TestAdminModeDetection:

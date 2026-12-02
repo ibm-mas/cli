@@ -16,6 +16,9 @@ that each stage is called (or skipped) in the expected conditions.
 
 from unittest.mock import MagicMock, patch
 
+from kubernetes.client.rest import ApiException
+from kubernetes.dynamic.exceptions import ForbiddenError
+
 
 def _make_update_app():
     """Return an UpdateApp instance with mocked cluster state.
@@ -121,6 +124,53 @@ def test_launchUpdate_applies_rbac_when_flag_set():
 
     assert mock_rbac.call_count == 1
     assert mock_rbac.call_args.kwargs["rbacRootDir"] == "/fake/rbac"
+
+
+def test_launchUpdate_skips_rbac_for_instance_when_installed_apps_forbidden():
+    """Test that a 403 while listing the installed apps skips pre-install RBAC for that instance only.
+
+    GIVEN two instances needing RBAC and getInstalledApps raising ForbiddenError for the first one
+    WHEN launchUpdate() is called
+    THEN applyPreInstallMASRBAC is called only for the second instance (never for core only),
+         the update carries on to submit the pipeline, and a warning names the skipped instance.
+    """
+    app = _make_update_app()
+    app.applyPreInstallMASRBAC = True
+    app.instancesNeedingRBAC = [
+        {"id": "denied", "targetVersion": "9.2.0", "adminMode": "cluster"},
+        {"id": "ok", "targetVersion": "9.2.0", "adminMode": "cluster"},
+    ]
+    app.printWarning = MagicMock()
+    forbidden = ForbiddenError(ApiException(status=403, reason="Forbidden"))
+    events = []
+
+    with (
+        patch(f"{_DEVOPS_PATCH_BASE}.installOpenShiftPipelines", return_value=True),
+        patch("mas.cli.update.app.UpdateApp.getPreinstallRBACRootDir", return_value="/fake/rbac"),
+        patch(f"{_DEVOPS_PATCH_BASE}.applyPreInstallMASRBAC") as mock_rbac,
+        patch(f"{_DEVOPS_PATCH_BASE}.getInstalledApps", side_effect=[forbidden, ["core", "manage"]]),
+        patch(f"{_DEVOPS_PATCH_BASE}.createNamespace"),
+        patch(f"{_DEVOPS_PATCH_BASE}.preparePipelinesNamespace"),
+        patch(f"{_DEVOPS_PATCH_BASE}.prepareUpdateSecrets"),
+        patch(f"{_DEVOPS_PATCH_BASE}.updateTektonDefinitions"),
+        patch(f"{_DEVOPS_PATCH_BASE}.launchUpdatePipeline", return_value="http://example.com/run") as mock_launch,
+        patch(f"{_DEVOPS_PATCH_BASE}.print_formatted_text"),
+    ):
+        app.launchUpdate(progressCallback=lambda label, ok, detail: events.append((label, ok, detail)))
+
+    mock_rbac.assert_called_once()
+    assert mock_rbac.call_args.kwargs["masInstanceId"] == "ok"
+    assert mock_rbac.call_args.kwargs["selectedApps"] == ["core", "manage"]
+    mock_launch.assert_called_once()
+
+    app.printWarning.assert_called_once()
+    assert "denied" in app.printWarning.call_args[0][0]
+    assert "mas pre-install" in app.printWarning.call_args[0][0]
+
+    skipped = [e for e in events if e[0].startswith("Apply pre-install RBAC for instance: denied")]
+    assert len(skipped) == 1
+    assert skipped[0][1] is True
+    assert "Skipped" in skipped[0][2]
 
 
 def test_launchUpdate_skips_rbac_when_flag_false():

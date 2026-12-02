@@ -26,6 +26,8 @@ Tests cover:
 
 from unittest.mock import Mock, patch
 import pytest
+from kubernetes.client.rest import ApiException
+from kubernetes.dynamic.exceptions import ForbiddenError
 from mas.cli.rbac_utils import handleRBACPermissionDenied, evaluatePreinstallRBACAccess
 
 
@@ -261,6 +263,37 @@ class TestevaluatePreinstallRBACAccess:
         call_kwargs = mock_handler.call_args[1]
         assert "--apps core,iot,monitor" in call_kwargs["preinstallCommand"]
         assert "--mas-instance-id prod-instance" in call_kwargs["preinstallCommand"]
+
+    @patch("mas.cli.rbac_utils.handleRBACPermissionDenied")
+    @patch("mas.cli.rbac_utils.getInstalledApps")
+    @patch("mas.cli.rbac_utils.permissionCheckForRBAC")
+    @patch("mas.cli.rbac_utils.isVersionEqualOrAfter")
+    def test_forbidden_apps_lookup_leaves_apps_out_of_command(self, mock_version_check, mock_permission_check, mock_get_apps, mock_handler):
+        """A 403 reading the app subscriptions must not produce a misleading '--apps core' suggestion"""
+        mock_version_check.return_value = True
+        mock_permission_check.return_value = [{"allowed": False}]
+        mock_get_apps.side_effect = ForbiddenError(ApiException(status=403, reason="Forbidden"))
+
+        printDescriptionFunc = Mock()
+
+        result = evaluatePreinstallRBACAccess(
+            dynamicClient=Mock(),
+            masChannel="9.2.0",
+            adminMode="namespaced",
+            instanceId="prod-instance",
+            printDescriptionFunc=printDescriptionFunc,
+            yesOrNoFunc=Mock(return_value=True),
+            fatalErrorFunc=Mock(),
+        )
+
+        assert result is False
+        command = mock_handler.call_args[1]["preinstallCommand"]
+        assert "--apps" not in command
+        assert "--mas-instance-id prod-instance" in command
+        assert "--admin-mode namespaced" in command
+        # The user is told why --apps is missing
+        printed = " ".join(" ".join(call.args[0]) for call in printDescriptionFunc.call_args_list)
+        assert "could not be determined" in printed
 
     @patch("mas.cli.rbac_utils.permissionCheckForRBAC")
     @patch("mas.cli.rbac_utils.isVersionEqualOrAfter")

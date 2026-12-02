@@ -18,6 +18,8 @@ validator), and the launchUpgrade stage helpers.
 from unittest.mock import MagicMock, patch
 
 import pytest
+from kubernetes.client.rest import ApiException
+from kubernetes.dynamic.exceptions import ForbiddenError
 
 from mas.cli.upgrade.app import UpgradeApp
 
@@ -884,3 +886,52 @@ def test_launch_upgrade_applies_rbac_when_required():
 
     started = [e[1] for e in events if e[0] == "start"]
     assert started.index("Apply pre-install MAS RBAC") == 1
+
+
+def test_launch_upgrade_skips_rbac_when_installed_apps_forbidden():
+    """Test launchUpgrade does not block, or apply core-only RBAC, when the installed apps can't be listed.
+
+    GIVEN an app that needs pre-install RBAC and getInstalledApps raising ForbiddenError
+    WHEN launchUpgrade runs
+    THEN applyPreInstallMASRBAC is never called, the upgrade carries on to submit the PipelineRun,
+         the RBAC stage is reported as skipped, and a warning is printed.
+    """
+    app = _make_app(
+        masInstanceId="inst1",
+        currentChannel="9.1.x",
+        nextChannel="9.2.x",
+        effectiveCurrentChannel="9.1.x",
+        applyPreInstallMASRBAC=True,
+        detectedMode="cluster",
+    )
+    app.params["mas_instance_id"] = "inst1"
+    app.createTektonFileWithDigest = MagicMock()
+    app.printWarning = MagicMock()
+
+    events = []
+
+    with (
+        patch("mas.cli.upgrade.app.installOpenShiftPipelines", return_value=True),
+        patch("mas.cli.upgrade.app.getInstalledApps", side_effect=ForbiddenError(ApiException(status=403, reason="Forbidden"))),
+        patch("mas.cli.upgrade.app.applyPreInstallMASRBAC") as mock_apply,
+        patch("mas.cli.upgrade.app.UpgradeApp.getPreinstallRBACRootDir", return_value="/fake/rbac"),
+        patch("mas.cli.upgrade.app.createNamespace"),
+        patch("mas.cli.upgrade.app.preparePipelinesNamespace"),
+        patch("mas.cli.upgrade.app.prepareUpgradeSecrets"),
+        patch("mas.cli.upgrade.app.updateTektonDefinitions"),
+        patch("mas.cli.upgrade.app.launchUpgradePipeline", return_value="https://example.com/pipelinerun") as mock_launch,
+    ):
+        app.launchUpgrade(
+            progressCallback=lambda label, ok, detail: events.append(("done", label, ok, detail)),
+            startCallback=lambda label: events.append(("start", label)),
+        )
+
+    mock_apply.assert_not_called()
+    mock_launch.assert_called_once()
+    app.printWarning.assert_called_once()
+    assert "mas pre-install" in app.printWarning.call_args[0][0]
+
+    rbac_stage = [e for e in events if e[0] == "done" and e[1] == "Apply pre-install MAS RBAC"]
+    assert len(rbac_stage) == 1
+    assert rbac_stage[0][2] is True
+    assert "Skipped" in rbac_stage[0][3]

@@ -18,6 +18,7 @@ import json
 import logging
 from os import environ, path
 from typing import Any, Callable
+from kubernetes.dynamic.exceptions import ForbiddenError
 from mas.devops.utils import isVersionEqualOrAfter
 from mas.devops.pre_install import permissionCheckForRBAC
 from mas.devops.mas import getInstalledApps
@@ -257,7 +258,19 @@ def evaluatePreinstallRBACAccess(
     # Get apps for the command if instanceId provided
     selectedApps = []
     if instanceId:
-        selectedApps = getInstalledApps(dynamicClient, instanceId)
+        try:
+            selectedApps = getInstalledApps(dynamicClient, instanceId)
+        except ForbiddenError:
+            # A user without RBAC permissions often can't read the app subscriptions either.  Leaving --apps out of the
+            # command is better than suggesting a list that only contains "core".
+            logger.warning(f"Not permitted to determine the installed apps for MAS instance {instanceId}, leaving --apps out of the pre-install command")
+            if printDescriptionFunc:
+                printDescriptionFunc(
+                    [
+                        "The installed MAS apps could not be determined because you do not have permission to read their subscriptions.",
+                        "Ask your OpenShift administrator to add --apps with the apps installed in this instance if the admin mode is 'namespaced'.",
+                    ]
+                )
 
     appsArg = f" --apps {','.join(selectedApps)}" if selectedApps else ""
     instanceArg = f" --mas-instance-id {instanceId}" if instanceId else ""

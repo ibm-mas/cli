@@ -16,7 +16,7 @@ from typing import Callable, Optional
 from halo import Halo
 from prompt_toolkit import print_formatted_text, HTML
 
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+from kubernetes.dynamic.exceptions import ForbiddenError, NotFoundError, ResourceNotFoundError
 
 from ..cli import BaseApp
 from ..common.commandBuilder import offerCommandScript
@@ -140,6 +140,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
 
         self.instancesNeedingRBAC = []
         self.applyPreInstallMASRBAC = False
+        forbiddenInstances: list = []
 
         try:
             masInstances = listMasInstances(self.dynamicClient)
@@ -148,24 +149,40 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
                 instanceId = instance["metadata"]["name"]
                 currentVersion = self.getReconciledVersion(instance)
 
-                if self.shouldApplyRBACForInstance(instanceId, currentVersion, self.chosenCatalog):
-                    channel = getMasChannel(self.dynamicClient, instanceId)
-                    targetVersion = self.chosenCatalog.get("mas_core_version", {}).get(channel, "")
+                try:
+                    if self.shouldApplyRBACForInstance(instanceId, currentVersion, self.chosenCatalog):
+                        channel = getMasChannel(self.dynamicClient, instanceId)
+                        targetVersion = self.chosenCatalog.get("mas_core_version", {}).get(channel, "")
 
-                    # Detect admin mode for this instance based on target version
-                    detectedMode = None
-                    if targetVersion == "9.2.0":
-                        # Transitioning to 9.2.0 GA (first release with admin modes): default to cluster mode
-                        detectedMode = "cluster"
-                        logger.info(msg=f"MAS instance {instanceId} transitioning to 9.2.0 GA: defaulting to cluster mode")
-                    elif isVersionEqualOrAfter("9.3.0", targetVersion):
-                        # Transitioning to 9.3.0 GA or later: detect existing mode
-                        detectedMode = getPermissionMode(self.dynamicClient, instanceId)
-                        logger.info(f"Detected admin mode '{detectedMode}' for MAS instance {instanceId} (target: {targetVersion})")
+                        # Detect admin mode for this instance based on target version
+                        detectedMode = None
+                        if targetVersion == "9.2.0":
+                            # Transitioning to 9.2.0 GA (first release with admin modes): default to cluster mode
+                            detectedMode = "cluster"
+                            logger.info(msg=f"MAS instance {instanceId} transitioning to 9.2.0 GA: defaulting to cluster mode")
+                        elif isVersionEqualOrAfter("9.3.0", targetVersion):
+                            # Transitioning to 9.3.0 GA or later: detect existing mode
+                            detectedMode = getPermissionMode(self.dynamicClient, instanceId)
+                            logger.info(f"Detected admin mode '{detectedMode}' for MAS instance {instanceId} (target: {targetVersion})")
 
-                    self.instancesNeedingRBAC.append(
-                        {"id": instanceId, "currentVersion": currentVersion, "targetVersion": targetVersion, "channel": channel, "adminMode": detectedMode}
-                    )
+                        self.instancesNeedingRBAC.append(
+                            {"id": instanceId, "currentVersion": currentVersion, "targetVersion": targetVersion, "channel": channel, "adminMode": detectedMode}
+                        )
+                except ForbiddenError as e:
+                    # The channel (Subscription in mas-<id>-core) and the admin mode (ClusterRole/Roles) can't be read by a user
+                    # with minimal RBAC, so there is no way to know what pre-install RBAC this instance needs
+                    logger.error(f"Not permitted to determine the pre-install RBAC requirements for MAS instance {instanceId}: {e.summary()}")
+                    forbiddenInstances.append(instanceId)
+
+            if forbiddenInstances:
+                self.printWarning(
+                    "Unable to determine whether pre-install RBAC is required for the following MAS instance(s) because the current user is not "
+                    f"permitted to read their OLM subscriptions or RBAC resources: {', '.join(forbiddenInstances)}.\n"
+                    "These instance(s) are on a pre-release version. If this update moves them to a GA release, ask your OpenShift administrator "
+                    "to run 'mas pre-install' for each of them before continuing. See 'mas pre-install --help' for the --mas-channel, "
+                    "--admin-mode and --apps arguments, for example: mas pre-install --mas-instance-id "
+                    f"{forbiddenInstances[0]}"
+                )
 
             if not self.instancesNeedingRBAC:
                 logger.info("No MAS instances require RBAC update (not transitioning from pre-release to GA)")
@@ -1587,6 +1604,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
                 print_formatted_text(HTML(f"<Yellow>Applying RBAC for {len(self.instancesNeedingRBAC)} instance(s) transitioning to GA...</Yellow>"))
                 print()
 
+            skippedInstances: list = []
             for instanceInfo in self.instancesNeedingRBAC:
                 instanceId = instanceInfo["id"]
                 targetVersion = instanceInfo["targetVersion"]
@@ -1595,7 +1613,18 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
                 label = f"Apply pre-install RBAC for instance: {instanceId} ({targetVersion}, mode: {adminMode})"
                 reporter.start(label)
 
-                selectedApps = getInstalledApps(self.dynamicClient, instanceId)
+                try:
+                    selectedApps = getInstalledApps(self.dynamicClient, instanceId)
+                except ForbiddenError:
+                    # Applying RBAC for core only would leave the installed apps without their RBAC, so skip this instance
+                    # and don't block the update
+                    skippedInstances.append(instanceId)
+                    reporter.success(
+                        label,
+                        f"Skipped for {instanceId}: unable to determine the installed apps (permission denied), pre-install RBAC was not applied - please reach out to cluster administrator to make sure pre-install RBAC is applied!",
+                    )
+                    continue
+
                 applyPreInstallMASRBAC(
                     dynClient=self.dynamicClient,
                     masVersion=".".join(targetVersion.split(".")[:2]),
@@ -1606,10 +1635,21 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
                 )
                 reporter.success(label, f"Pre-install RBAC applied for {instanceId} ({targetVersion}, mode: {adminMode})")
 
+            if skippedInstances:
+                self.printWarning(
+                    "Pre-install RBAC was not applied for the following MAS instance(s) because the installed apps could not be determined "
+                    f"(permission denied): {', '.join(skippedInstances)}.\n"
+                    "Ask your OpenShift administrator to run 'mas pre-install' for each of them. "
+                    "See 'mas pre-install --help' for the --mas-channel, --admin-mode and --apps arguments."
+                )
+
             if progressCallback is None:
                 # CLI path: print footer
                 print()
-                print_formatted_text(HTML("<Green>✓ Pre-install RBAC applied successfully for all instances transitioning to GA</Green>"))
+                if not skippedInstances:
+                    print_formatted_text(HTML("<Green>✓ Pre-install RBAC applied successfully for all instances transitioning to GA</Green>"))
+                elif len(skippedInstances) < len(self.instancesNeedingRBAC):
+                    print_formatted_text(HTML("<Green>✓ Pre-install RBAC applied successfully for the other instances transitioning to GA</Green>"))
                 print()
 
         # Stage 3: Prepare namespace
