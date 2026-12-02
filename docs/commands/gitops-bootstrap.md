@@ -5,7 +5,7 @@ Usage
 -------------------------------------------------------------------------------
 Usage information can be obtained using `mas gitops-bootstrap --help`.
 
-`mas gitops-bootstrap` installs the OpenShift GitOps operator, configures ArgoCD, and registers the Git repository that holds your ArgoCD applications. ArgoCD can authenticate to that repository with either a **Personal Access Token (PAT)** or a **GitHub App**.
+`mas gitops-bootstrap` installs the OpenShift GitOps operator, configures ArgoCD, and registers the Git repository that holds your ArgoCD applications. ArgoCD can authenticate to that repository with either a **Personal Access Token (PAT)** or a **GitHub App**. Both the CLI and the [Tekton pipeline](#tekton-pipeline) support both methods.
 
 
 Repository authentication
@@ -82,4 +82,60 @@ mas gitops-bootstrap ...
     - Never store, copy or generate the private key inside a Git repository, and never commit it. Add `*.pem` to your global gitignore (`git config --global core.excludesfile`) as an extra safety net.
     - The CLI never prints the key. Do not echo it, `cat` it into a command line, or paste it into tickets or chat.
     - If a key has been exposed, revoke it in the GitHub App settings, generate a new one, and update every ArgoCD repository Secret that uses it.
-    - The Tekton gitops-bootstrap task only passes a PAT at present, so GitHub App authentication with a key file is available from the CLI only.
+
+
+Tekton pipeline
+-------------------------------------------------------------------------------
+The `gitops-bootstrap` Tekton Task and the `gitops-provision-bootstrap-cluster` and `gitops-provision-bootstrap-cluster-after-deprovision` Pipelines support the same two authentication methods as the CLI and run `mas gitops-bootstrap` internally, so the validation, private key loading and ArgoCD repository Secret are identical.
+
+| Pipeline parameter                  | Default                  | Description                                                                                          |
+|-------------------------------------|--------------------------|------------------------------------------------------------------------------------------------------|
+| `github_url`, `github_revision`     | (required)               | Repository URL and branch or tag                                                                     |
+| `github_pat`                        | `""`                     | Personal Access Token. When non-empty it **takes precedence** over the GitHub App                    |
+| `github_app_id`                     | `""`                     | GitHub App ID                                                                                        |
+| `github_app_installation_id`        | `""`                     | GitHub App Installation ID                                                                           |
+| `github_enterprise_api_url`         | `""`                     | GitHub Enterprise API base URL, e.g. `https://github.ibm.com/api/v3`                                 |
+| `github_proxy`                      | `""`                     | Proxy URL used by ArgoCD for the repository                                                          |
+| `github_ca_cert`                    | `""`                     | CA certificate PEM content (a public certificate) to trust for the repository host                   |
+| `github_skip_server_verification`   | `"false"`                | `"true"` or `"false"`                                                                                |
+| `github_app_private_key_secret`     | `github-app-private-key` | Name of the Kubernetes Secret holding the private key                                                |
+
+Existing PAT-only PipelineRuns need no changes and do not need the Secret. GitHub App authentication is selected when `github_pat` is empty. In that case `github_app_id`, `github_app_installation_id` and the private key Secret are all required, and the task fails early, naming the missing Secret, when the key is not available.
+
+### Private key Secret
+The private key is **never a pipeline parameter**, an environment variable, a command-line argument or part of any YAML. The Task mounts the Kubernetes Secret as a read-only file (`defaultMode: 0400`, `optional: true`) at `/etc/github-app/private-key.pem` and sets `GITHUB_APP_PRIVATE_KEY_PATH` to that path, so the CLI loads the key from the file exactly as it does locally. The Secret must exist in the namespace in which the PipelineRun runs and must contain the key `private-key.pem`.
+
+Create it directly from the key file so that the contents never appear on a command line, in shell history or in a manifest (note the quotes: the default directory name contains a space):
+
+```bash
+oc create secret generic github-app-private-key \
+  --from-file=private-key.pem="$HOME/Documents/Private key/github-app-private-key.pem" \
+  -n <pipeline namespace>
+```
+
+Use `oc create` (not `oc apply`) so that an existing Secret is never overwritten. To rotate the key, delete the Secret and create it again. To use a different Secret name, create the Secret under that name and set `github_app_private_key_secret`.
+
+!!! warning
+    - Do not generate a Secret manifest from the key with `-o yaml` and commit it, and never place the key in a PipelineRun, ConfigMap or the pipeline definitions.
+    - Restrict who can read Secrets and `get`/`exec` into pods in the namespace; anyone who can do so can read the key.
+
+### Example PipelineRun parameters
+
+```yaml
+params:
+  - name: github_url
+    value: https://github.ibm.com/<org>/<repo>
+  - name: github_revision
+    value: <branch>
+  - name: github_app_id
+    value: "<app id>"
+  - name: github_app_installation_id
+    value: "<installation id>"
+  - name: github_enterprise_api_url
+    value: https://github.ibm.com/api/v3
+  # github_pat is left unset (empty), so GitHub App authentication is used
+```
+
+!!! note
+    - Secrets created by `mas gitops-bootstrap` are named `ghe-pat-secret` for both authentication methods and are applied with `oc apply`, so running the task again replaces that Secret.
+    - Only the key location is exposed to the step. The Task logs which authentication method is used, never the credentials.
