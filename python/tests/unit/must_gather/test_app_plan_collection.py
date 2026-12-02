@@ -49,6 +49,33 @@ class TestPlanCollection(unittest.TestCase):
         # Verify result
         self.assertIsInstance(plan, CollectionPlan)
 
+    @patch("mas.cli.must_gather.app.sls.addSLSToCollectionPlan")
+    def test_planCollection_continues_when_sls_not_found(self, mockAddSLS):
+        """Test that a missing SLS does not stop the other collectors.
+
+        GIVEN the SLS collector cannot find a LicenseService bound to the MAS instance
+        WHEN planCollection is called with the sls and mas collectors
+        THEN the error is logged and a plan is still returned, with the explicit SLS namespaces passed through.
+        """
+        from mas.cli.must_gather.dependencies.sls import SLSNotFoundError
+
+        mockAddSLS.side_effect = SLSNotFoundError("No LicenseService found")
+        parsedArgs = Mock()
+        parsedArgs.collectors = "sls,mas"
+        parsedArgs.mas_instance_ids = "inst1"
+        parsedArgs.sls_namespaces = "mas-inst1-sls, ibm-sls"
+        parsedArgs.mas_app_ids = None
+        parsedArgs.no_logs = False
+        parsedArgs.extra_namespaces = None
+
+        with self.assertLogs("mas.cli.must_gather.app", level="ERROR") as logs:
+            plan = self.app.planCollection(parsedArgs, "/tmp/test-output")
+
+        self.assertIsInstance(plan, CollectionPlan)
+        self.assertIn("SLS not collected", logs.output[0])
+        self.assertEqual(mockAddSLS.call_args.kwargs["masInstanceIds"], ["inst1"])
+        self.assertEqual(mockAddSLS.call_args.kwargs["slsNamespaceFilter"], ["mas-inst1-sls", " ibm-sls"])
+
     @patch("mas.cli.must_gather.dependencies.kafka._discoverKafkaNamespaces")
     @patch("mas.cli.must_gather.dependencies.mongodb._discoverMongoDBNamespaces")
     def test_planCollection_discovers_dependencies(self, mockMongoDiscovery, mockKafkaDiscovery):
