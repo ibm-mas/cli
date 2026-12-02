@@ -271,6 +271,17 @@ function gitops_deprovision_aiservice_tenant() {
           sm_delete_secret $SECRET_NAME
         fi
       done
+
+      # The tenant PostSync job (08-aiservice-postsyncjob.yaml) stores the tenant API key in a secret named after
+      # the tenant namespace: <account>/<cluster>/<instance>/<tenantNamespace>. It is not under <tenant_id>/, so
+      # the pattern above does not match it and it is deleted by its exact name here.
+      NAMESPACE_SECRET="${ACCOUNT_ID}${DELIMIITER}${CLUSTER_ID}${DELIMIITER}${AISERVICE_INSTANCE_ID}${DELIMIITER}aiservice-${AISERVICE_INSTANCE_ID}-${TENANT_ID}"
+      if aws secretsmanager describe-secret --secret-id "${NAMESPACE_SECRET}" --no-cli-pager > /dev/null 2>&1; then
+        echo "Deleting ${NAMESPACE_SECRET} from Secrets Manager"
+        sm_delete_secret "${NAMESPACE_SECRET}"
+      else
+        echo "No namespace secret ${NAMESPACE_SECRET} found, nothing to delete"
+      fi
     else
       echo
       echo_h2 "Preserving Secrets in AWS Secrets Manager (DELETE_SECRETS=${DELETE_SECRETS})"
