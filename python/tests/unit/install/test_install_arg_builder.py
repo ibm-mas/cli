@@ -31,6 +31,10 @@ scenario - so any drift between the builder and the parser fails here.
   WHEN the command is generated and parsed
   THEN each --msk-cidr-azN flag carries its own CIDR
 
+  GIVEN the user declines Grafana in the interactive wizard
+  WHEN the command is generated and parsed
+  THEN --skip-grafana-install round-trips
+
   GIVEN Grafana skip / pre-check skip / Slack / Manage options are set
   WHEN the command is generated and parsed
   THEN the corresponding store_true flags and values round-trip, and every
@@ -38,6 +42,7 @@ scenario - so any drift between the builder and the parser fails here.
 """
 
 import shlex
+from unittest.mock import MagicMock
 
 from mas.cli.displayMixins import SENSITIVE_PARAMS
 from mas.cli.install.app import InstallApp
@@ -252,6 +257,41 @@ def test_round_trip_skip_flags():
 
     assert args.skip_grafana_install is True
     assert args.skip_pre_check is True
+
+
+def test_interactive_grafana_declined_emits_skip_flag():
+    """GIVEN the user answers "n" to "Install Grafana" in interactive mode
+    WHEN the non-interactive command is generated and parsed
+    THEN --skip-grafana-install is emitted, so re-running the command does
+        not install Grafana (#2719)
+    """
+    app = make_app(isInteractiveMode=True, architecture="amd64")
+    app.yesOrNo = lambda *a, **kw: False
+    app.configGrafana()
+
+    assert app.getParam("grafana_action") == "none"
+    script = app.buildCommand()
+    args, _, _, _ = parse_generated_command(script)
+
+    assert args.skip_grafana_install is True
+
+
+def test_interactive_grafana_accepted_omits_skip_flag():
+    """GIVEN the user answers "y" to "Install Grafana" in interactive mode
+    WHEN the non-interactive command is generated and parsed
+    THEN --skip-grafana-install is not emitted
+    """
+    # A mocked dynamic client means the grafana-operator PackageManifest lookup succeeds
+    app = make_app(isInteractiveMode=True, showAdvancedOptions=False, architecture="amd64", _dynClient=MagicMock())
+    app.yesOrNo = lambda *a, **kw: True
+    app.configGrafana()
+
+    assert app.getParam("grafana_action") == "install"
+
+    script = app.buildCommand()
+    args, _, _, _ = parse_generated_command(script)
+
+    assert args.skip_grafana_install is False
 
 
 def test_round_trip_slack():
