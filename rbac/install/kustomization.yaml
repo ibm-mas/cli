@@ -29,7 +29,6 @@ resources:
   - pipeline/mas-x-app.yaml
   - pipeline/mas-x-core.yaml
   - pipeline/mas-x-pipelines.yaml
-  - pipeline/minio.yaml
   - pipeline/mongoce.yaml
   - pipeline/openshift-config.yaml
   - pipeline/openshift-ingress-operator.yaml
@@ -38,9 +37,7 @@ resources:
   - pipeline/openshift-monitoring.yaml
   - pipeline/openshift-nfd.yaml
   - pipeline/openshift-operators.yaml
-  - pipeline/openshift-serverless.yaml
   - pipeline/openshift-storage.yaml
   - pipeline/redhat-marketplace.yaml
-  - pipeline/redhat-ods-operator.yaml
   - pipeline/scc.yaml
   - pipeline/serviceaccount.yaml
