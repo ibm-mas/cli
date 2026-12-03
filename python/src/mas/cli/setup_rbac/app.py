@@ -48,10 +48,11 @@ class SetupRBACApp(BaseApp):
         self.connect()
 
         # Upgrade operates on an existing instance, so only the applications actually installed are included (the namespaces of
-        # the others do not exist).  Install creates everything, since the applications are not installed yet.
+        # the others do not exist).  Core is always present and is always part of the list.  Install creates everything, since
+        # the applications are not installed yet.
         apps = None
         if action == "upgrade":
-            apps = [app for app in getInstalledApps(self.dynamicClient, instanceId) if app != "core"]
+            apps = getInstalledApps(self.dynamicClient, instanceId)
 
         self.printH1(f"Create RBAC resources for MAS {action}")
         self.printDescription(
