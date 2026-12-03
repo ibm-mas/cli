@@ -81,7 +81,7 @@ def test_reuses_secret_with_same_url_and_different_name(harness):
 
 @pytest.mark.parametrize(
     "existing",
-    [REPO_URL + "/", REPO_URL + ".git", "HTTPS://GHE.Example.com/org/envs", "https://user:token@ghe.example.com/org/envs.git/"],
+    [REPO_URL + "/", REPO_URL + ".git", "HTTPS://GHE.Example.com/org/envs", "https://user:token@ghe.example.com/org/envs.git/"],  # pragma: allowlist secret
 )
 def test_reuses_secret_with_equivalent_url_form(harness, existing):
     """Test that equivalent spellings of the URL match.
@@ -212,7 +212,7 @@ def test_secret_without_type_is_reused(harness):
         ("https://api.github.com/Org/Repo", "https://api.github.com/org/repo"),
         ("https://ghe.example.com/Org/Repo", "https://ghe.example.com/Org/Repo"),
         ("https://gitlab.com/Org/Repo.git", "https://gitlab.com/Org/Repo"),
-        ("https://user:pw@Host.example.com:8443/a/b/", "https://host.example.com:8443/a/b"),
+        ("https://user:pw@Host.example.com:8443/a/b/", "https://host.example.com:8443/a/b"),  # pragma: allowlist secret
     ],
 )
 def test_url_normalization_and_path_case_rules(harness, url, expected):
@@ -379,7 +379,8 @@ def test_last_applied_annotation_with_old_credentials_is_dropped(harness):
     THEN that annotation is removed, other annotations are kept, and the old PAT is nowhere in the Secret.
     """
     lastApplied = "kubectl.kubernetes.io/last-applied-configuration"
-    harness.seed(harness.repoSecret("custom-repo", REPO_URL, annotations={lastApplied: '{"stringData":{"password":"old-pat-in-annotation"}}', "note": "keep"}))
+    oldConfig = '{"stringData":{"password":"old-pat-in-annotation"}}'  # pragma: allowlist secret
+    harness.seed(harness.repoSecret("custom-repo", REPO_URL, annotations={lastApplied: oldConfig, "note": "keep"}))
     result = harness.run(env=APP_ENV)
     assert result.returncode == 0, result.stdout + result.stderr
     secret = harness.secrets()["custom-repo"]
