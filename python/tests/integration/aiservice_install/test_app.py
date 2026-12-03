@@ -125,7 +125,7 @@ def test_install_noninteractive(tmpdir):
                         "--aiservice-certificate-issuer",
                         "testInstanceId-cis-le-prod",
                         "--enable-ipv6",
-                        "--install-ceph",
+                        "--install-minio",
                         "--s3-tenants-bucket",
                         "km-tenants",
                         "--s3-templates-bucket",
@@ -150,6 +150,10 @@ def test_install_noninteractive(tmpdir):
                         "testWxVersion",
                         "--watsonxai-onprem",
                         "testWxonprem",
+                        "--minio-root-user",
+                        "test",
+                        "--minio-root-password",
+                        "test",
                         "--tenant-entitlement-type",
                         "standard",
                         "--tenant-entitlement-start-date",
@@ -291,25 +295,11 @@ def test_install_interactive_advanced(tmpdir):
                 if re.match(".*Operational Mode.*", message):
                     return "1"
                 if re.match(".*Install Minio.*", message):
-                    return "n"
-                if re.match(".*Storage access key.*", message):
-                    return "testAccessKey"
-                if re.match(".*Storage secret key.*", message):
-                    return "testSecretKey"
-                if re.match(".*Storage host.*", message):
-                    return "minio-service.minio.svc"
-                if re.match(".*Storage port.*", message):
-                    return "80"
-                if re.match(".*Storage ssl.*", message):
-                    return "false"
-                if re.match(".*Storage region.*", message):
-                    return ""
-                if re.match(".*Storage bucket prefix.*", message):
-                    return "test"
-                if re.match(".*Storage tenants bucket.*", message):
-                    return "km-tenants"
-                if re.match(".*Storage templates bucket.*", message):
-                    return "km-templates"
+                    return "y"
+                if re.match(".*minio root username.*", message):
+                    return "username"
+                if re.match(".*minio root password.*", message):
+                    return "password"
                 if re.match(".*Cluster ingress certificate secret name.*", message):
                     return ""
                 if re.match(".*Configure.*domain.*certificate management.*", message):
@@ -493,25 +483,11 @@ def test_install_interactive_simplified(tmpdir):
                 if re.match(".*Operational Mode.*", message):
                     return "1"
                 if re.match(".*Install Minio.*", message):
-                    return "n"
-                if re.match(".*Storage access key.*", message):
-                    return "testAccessKey"
-                if re.match(".*Storage secret key.*", message):
-                    return "testSecretKey"
-                if re.match(".*Storage host.*", message):
-                    return "minio-service.minio.svc"
-                if re.match(".*Storage port.*", message):
-                    return "80"
-                if re.match(".*Storage ssl.*", message):
-                    return "false"
-                if re.match(".*Storage region.*", message):
-                    return ""
-                if re.match(".*Storage bucket prefix.*", message):
-                    return "test"
-                if re.match(".*Storage tenants bucket.*", message):
-                    return "km-tenants"
-                if re.match(".*Storage templates bucket.*", message):
-                    return "km-templates"
+                    return "y"
+                if re.match(".*minio root username.*", message):
+                    return "username"
+                if re.match(".*minio root password.*", message):
+                    return "password"
                 if re.match(".*Entitlement end date.*", message):
                     return "2027-02-16"
                 if re.match(".*Watsonxai api key.*", message):
@@ -670,7 +646,11 @@ def test_install_noninteractive_route53(tmpdir):
                         "aiservice",
                         "--route53-email",
                         "route53@example.com",
-                        "--install-ceph",
+                        "--install-minio",
+                        "--minio-root-user",
+                        "test",
+                        "--minio-root-password",
+                        "test",
                         "--watsonxai-apikey",
                         "test",
                         "--watsonxai-url",
@@ -798,7 +778,11 @@ def test_install_noninteractive_cis_enhanced_security(tmpdir):
                         "--override-edge-certs",
                         "--aiservice-certificate-issuer",
                         "testInstanceId-cis-le-prod",
-                        "--install-ceph",
+                        "--install-minio",
+                        "--minio-root-user",
+                        "test",
+                        "--minio-root-password",
+                        "test",
                         "--watsonxai-apikey",
                         "test",
                         "--watsonxai-url",

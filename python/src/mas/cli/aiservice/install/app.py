@@ -243,17 +243,13 @@ class AiServiceInstallApp(BaseApp, aiServiceInstallArgBuilderMixin, aiServiceIns
                     "aiservice_s3_bucket_prefix",
                     "aiservice_s3_region",
                 ]
-                if value is None:
-                    for uKey in incompatibleWithCephInstall:
-                        if vars(self.args)[uKey] is None:
-                            self.fatalError(f"Parameter is required when --install-ceph is not set: {uKey}")
-                elif value == "true":
+                if value == "true":
                     # If user is using Ceph in-cluster then the aiservice role auto-detects how to connect to it
                     for uKey in incompatibleWithCephInstall:
                         if vars(self.args)[uKey] is not None:
                             self.fatalError(f"Unsupported parameter for --install-ceph: {uKey}")
                     self._setCephStorageDefaults()
-                else:
+                elif value is not None:
                     self.fatalError(f"Unsupported value for --install-ceph: {value}")
 
             elif key == "install_minio_aiservice":
@@ -299,9 +295,6 @@ class AiServiceInstallApp(BaseApp, aiServiceInstallArgBuilderMixin, aiServiceIns
                     pass  # install_ceph is set; minio validation already skipped above
                 else:
                     self.fatalError(f"Unsupported value for --install-minio: {value}")
-
-            elif key in ("minio_root_user", "minio_root_password"):
-                pass  # consumed by install_minio_aiservice handler above
 
             elif key == "aiservice_s3_bucket_prefix":
                 if len(value) == 0 or len(value) > 4:
