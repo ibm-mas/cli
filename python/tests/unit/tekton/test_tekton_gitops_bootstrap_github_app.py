@@ -43,7 +43,7 @@ SECRET_TEMPLATE = MASCLI_DIR / "templates" / "gitops" / "bootstrap" / "secret-gi
 
 REPO_URL = "https://ghe.example.com/org/envs"
 KEY_BODY = "RkFLRS1LRVktQk9EWS1MSU5FLU9ORQ==\nRkFLRS1LRVktQk9EWS1MSU5FLVRXTw=="
-FAKE_KEY = f"-----BEGIN RSA PRIVATE KEY-----\n{KEY_BODY}\n-----END RSA PRIVATE KEY-----\n"
+FAKE_KEY = f"-----BEGIN RSA PRIVATE KEY-----\n{KEY_BODY}\n-----END RSA PRIVATE KEY-----\n"  # pragma: allowlist secret
 KEY_MARKERS = ["RkFLRS1LRVktQk9EWS1MSU5FLU9ORQ", "RkFLRS1LRVktQk9EWS1MSU5FLVRXTw"]
 FAKE_CA = "-----BEGIN CERTIFICATE-----\nZmFrZS1jZXJ0\n-----END CERTIFICATE-----"
 PAT = "ghp_dummy_pat_value"
@@ -192,7 +192,7 @@ def renderRepositorySecret(dump: Dict[str, str]) -> dict:
 
 def assertNoKeyLeak(result: RunResult):
     """Assert that no private key material appears in the output of a run."""
-    assert "BEGIN RSA PRIVATE KEY" not in result.output
+    assert "BEGIN RSA PRIVATE KEY" not in result.output  # pragma: allowlist secret
     for marker in KEY_MARKERS:
         assert marker not in result.output
 
@@ -325,7 +325,7 @@ def test_missing_private_key_names_the_secret(tmp_path):
     WHEN the Task step script runs
     THEN it fails before calling mas and tells the user which Secret to create.
     """
-    result = runTask(tmp_path, {**APP_PARAMS, "github_app_private_key_secret": "my-key-secret"})
+    result = runTask(tmp_path, {**APP_PARAMS, "github_app_private_key_secret": "my-key-secret"})  # pragma: allowlist secret
     assert result.process.returncode == 1
     assert result.args is None
     assert "'my-key-secret'" in result.output

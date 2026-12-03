@@ -31,7 +31,7 @@ BOOTSTRAP_FUNCTION = MASCLI_DIR / "functions" / "gitops_bootstrap"
 REPO_URL = "https://ghe.example.com/org/envs"
 DEFAULT_KEY_PATH = "/Users/chinmaypandey/Documents/Private key/github-app-private-key.pem"
 KEY_BODY = "ZHVtbXktYm9keS1saW5lLW9uZQ==\nZHVtbXktYm9keS1saW5lLXR3bw=="
-FAKE_KEY = f"-----BEGIN RSA PRIVATE KEY-----\n{KEY_BODY}\n-----END RSA PRIVATE KEY-----\n"
+FAKE_KEY = f"-----BEGIN RSA PRIVATE KEY-----\n{KEY_BODY}\n-----END RSA PRIVATE KEY-----\n"  # pragma: allowlist secret
 APP_ARGS = ["--github-app-id", "1", "--github-app-installation-id", "2"]
 
 
@@ -179,12 +179,12 @@ def test_unreadable_file(tmp_path):
         "",
         "not a pem file\n",
         "-----BEGIN CERTIFICATE-----\nZHVtbXk=\n-----END CERTIFICATE-----\n",
-        f"-----BEGIN RSA PRIVATE KEY-----\n{KEY_BODY}\n",
-        f"-----BEGIN RSA PRIVATE KEY-----\n{KEY_BODY}\n-----END EC PRIVATE KEY-----\n",
-        "-----BEGIN RSA PRIVATE KEY-----\n-----END RSA PRIVATE KEY-----\n",
-        "-----BEGIN RSA PRIVATE KEY-----\nthis is not base64 !!\n-----END RSA PRIVATE KEY-----\n",
-        "-----BEGIN ENCRYPTED PRIVATE KEY-----\nZHVtbXk=\n-----END ENCRYPTED PRIVATE KEY-----\n",
-        "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nZHVtbXk=\n-----END RSA PRIVATE KEY-----\n",
+        f"-----BEGIN RSA PRIVATE KEY-----\n{KEY_BODY}\n",  # pragma: allowlist secret
+        f"-----BEGIN RSA PRIVATE KEY-----\n{KEY_BODY}\n-----END EC PRIVATE KEY-----\n",  # pragma: allowlist secret
+        "-----BEGIN RSA PRIVATE KEY-----\n-----END RSA PRIVATE KEY-----\n",  # pragma: allowlist secret
+        "-----BEGIN RSA PRIVATE KEY-----\nthis is not base64 !!\n-----END RSA PRIVATE KEY-----\n",  # pragma: allowlist secret
+        "-----BEGIN ENCRYPTED PRIVATE KEY-----\nZHVtbXk=\n-----END ENCRYPTED PRIVATE KEY-----\n",  # pragma: allowlist secret
+        "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nZHVtbXk=\n-----END RSA PRIVATE KEY-----\n",  # pragma: allowlist secret
     ],
     ids=["empty", "text", "certificate", "no-end", "mismatched", "no-body", "bad-base64", "encrypted-pkcs8", "encrypted-legacy"],
 )
@@ -307,7 +307,7 @@ def test_key_option_takes_precedence_over_file(tmp_path):
     THEN the explicit value is used and the file is not read.
     """
     keyFile = makeKeyFile(tmp_path / "keys", content=FAKE_KEY.replace("ZHVtbXk", "RklMRUZJ"))
-    explicit = "-----BEGIN RSA PRIVATE KEY-----\nRVhQTElDSVQ=\n-----END RSA PRIVATE KEY-----"
+    explicit = "-----BEGIN RSA PRIVATE KEY-----\nRVhQTElDSVQ=\n-----END RSA PRIVATE KEY-----"  # pragma: allowlist secret
     result, loaded = runBootstrap(tmp_path, extraArgs=["--github-app-private-key", explicit], keyPath=keyFile)
     assert result.returncode == 0, result.stdout
     assert loaded == explicit

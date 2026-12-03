@@ -29,7 +29,7 @@ ARGOCD_TEMPLATE = MASCLI_DIR / "templates" / "gitops" / "bootstrap" / "argocd.ya
 BOOTSTRAP_FUNCTION = MASCLI_DIR / "functions" / "gitops_bootstrap"
 
 REPO_URL = "https://ghe.example.com/org/envs"
-FAKE_KEY = "-----BEGIN RSA PRIVATE KEY-----\nZmFrZS1rZXk=\nbGluZS0y\n-----END RSA PRIVATE KEY-----"
+FAKE_KEY = "-----BEGIN RSA PRIVATE KEY-----\nZmFrZS1rZXk=\nbGluZS0y\n-----END RSA PRIVATE KEY-----"  # pragma: allowlist secret
 FAKE_CA = "-----BEGIN CERTIFICATE-----\nZmFrZS1jZXJ0\n-----END CERTIFICATE-----"
 
 BASE_VARS = {"ARGOCLUSTER_NAMESPACE": "openshift-gitops", "APP_REPO_URL": REPO_URL}

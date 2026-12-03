@@ -58,7 +58,7 @@ mv ~/Downloads/<downloaded-key>.pem "$HOME/Documents/Private key/github-app-priv
 chmod 600 "$HOME/Documents/Private key/github-app-private-key.pem"
 ```
 
-The key file should have permissions `600` and the directory that contains it `700`. The CLI prints a warning (without the key) when the permissions are wider than that, and stops with an error when the file is missing, is not a regular file, is not readable, is inside a Git repository, or does not contain an unencrypted PEM private key (`BEGIN PRIVATE KEY`, `BEGIN RSA PRIVATE KEY` or `BEGIN EC PRIVATE KEY`).
+The key file should have permissions `600` and the directory that contains it `700`. The CLI prints a warning (without the key) when the permissions are wider than that, and stops with an error when the file is missing, is not a regular file, is not readable, is inside a Git repository, or does not contain an unencrypted PEM private key (PKCS#8, RSA or EC; encrypted keys are not supported).
 
 ### Usage
 

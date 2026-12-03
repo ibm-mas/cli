@@ -266,7 +266,7 @@ function gitops_bootstrap_noninteractive() {
       exit 1
     fi
 
-    if [[ -n "${GITHUB_APP_PRIVATE_KEY:-}" ]]; then
+    if [[ -n "${GITHUB_APP_PRIVATE_KEY:-}" ]]; then  # pragma: allowlist secret
       GITHUB_APP_PRIVATE_KEY_SOURCE="option or environment variable"
       if ! gitops_bootstrap_is_pem_private_key "${GITHUB_APP_PRIVATE_KEY}"; then
         echo 'GITHUB_APP_PRIVATE_KEY must contain the PEM content of the private key (not a file path); use GITHUB_APP_PRIVATE_KEY_PATH to read it from a file'
