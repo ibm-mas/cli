@@ -685,6 +685,11 @@ function mirror_push_to_secondary_remote() {
     echo ""
     echo "$(logts) git push ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
     echo "-------------------------------------------------"
+    if [[ "${MIRROR_USE_APP}" == "true" ]]; then
+      echo "$(logts) mirror: pushing with GitHub App ${GHC_GITHUB_APP_ID} (GHC_GITHUB_APP_ID/GHC_GITHUB_APP_PRIVATE_KEY) to ${MIRROR_HOST}/${MIRROR_ORG}/${MIRROR_REPO}"
+    else
+      echo "$(logts) mirror: pushing with GHC_GITHUB_PAT (GHC_GITHUB_APP_ID/GHC_GITHUB_APP_PRIVATE_KEY not set) to ${MIRROR_URL}"
+    fi
     git -C "${MIRROR_REPO_DIR}" push "${MIRROR_AUTH_URL}" \
       "refs/heads/${MIRROR_BRANCH}:refs/heads/${MIRROR_BRANCH}" 2>&1 | sed "s/${MIRROR_SECRET}/****/g"
     mirror_rc=${PIPESTATUS[0]}
@@ -831,6 +836,19 @@ function github_refresh_origin_token() {
   git -C "${REPO_DIR}" remote set-url origin "https://${CREDENTIALS}@${HOST}/${ORG}/${REPO}.git"
 }
 
+# Logs which credential the origin remote of a clone will push with, without printing the secret
+# usage: github_log_push_auth LOCAL_REPO_DIR
+function github_log_push_auth() {
+  local ORIGIN_URL=$(git -C "$1" remote get-url origin 2> /dev/null)
+  if [[ "${ORIGIN_URL}" == https://x-access-token:* ]]; then
+    echo "$(logts) git: pushing with GitHub App ${GITHUB_APP_ID} installation token to ${ORIGIN_URL#*@}"
+  elif [[ "${ORIGIN_URL}" == https://* ]]; then
+    echo "$(logts) git: pushing with GITHUB_PAT to ${ORIGIN_URL#*@}"
+  else
+    echo "$(logts) git: pushing with SSH to ${ORIGIN_URL}"
+  fi
+}
+
 # Prints the token for GitHub REST API calls against the repo: a GitHub App installation token if
 # GITHUB_APP_ID/GITHUB_APP_PRIVATE_KEY are set, otherwise the GITHUB_PAT. Prints nothing if no token is available.
 # Cheap to call per request, installation tokens are cached and renewed shortly before they expire
@@ -955,6 +973,7 @@ function save_to_target_git_repo() {
             echo ""
             echo "$(logts) git push -u origin $GIT_BRANCH"
             echo "-------------------------------------------------"
+            github_log_push_auth "$PWD"
             git push -u origin $GIT_BRANCH || return_code=$?
           fi
         fi
