@@ -1,0 +1,714 @@
+<!DOCTYPE html><html lang="en"><head>
+    <meta charset="utf-8">
+    <meta http-equiv="x-ua-compatible" content="ie=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
+    <title>AWS ROSA - Maximo Application Suite CLI</title>
+
+    <!-- Pure CSS (https://pure-css.github.io/) -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/purecss@3.0.0/build/pure-min.css" integrity="sha384-X38yfunGUhNzHpBaEBsWLO+A0HDYOQi8ufWDkZ0k9e0eXz/tH3II7uKZ9msv++Ls" crossorigin="anonymous">
+    <link rel="stylesheet" href="../../css/theme.css">
+
+    <script src="https://code.jquery.com/jquery-3.3.1.slim.min.js" integrity="sha256-3edrmyuQ0w65f8gfBsqowzjJe2iM6n0nKciPUp8y+7E=" crossorigin="anonymous"></script>
+    <script src="../../js/theme.js"></script>
+
+    <!-- Carbon theme zones (white, g10, g90, g100) -->
+    <link rel="stylesheet" href="https://1.www.s81c.com/common/carbon/web-components/tag/latest/themes.css">
+
+    <!-- The Carbon web-components/framework -->
+    <script type="module" src="https://1.www.s81c.com/common/carbon/web-components/version/v2.15.0/ui-shell.min.js"></script>
+    <script type="module" src="https://1.www.s81c.com/common/carbon/web-components/version/v2.15.0/accordion.min.js"></script>
+    <script type="module" src="https://1.www.s81c.com/common/carbon/web-components/version/v2.15.0/breadcrumb.min.js"></script>
+    <script type="module" src="https://1.www.s81c.com/common/carbon/web-components/version/v2.15.0/select.min.js"></script>
+    <script type="module" src="https://1.www.s81c.com/common/carbon/web-components/version/v2.15.0/tabs.min.js"></script>
+    <script type="module" src="https://1.www.s81c.com/common/carbon/web-components/version/v2.15.0/search.min.js"></script>
+
+    <!-- HighlightJS code formatting support -->
+    <link rel="stylesheet" id="hljs-light" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css">
+    <link rel="stylesheet" id="hljs-dark" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled="">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/languages/yaml.min.js"></script>
+    <script>hljs.highlightAll();</script>
+
+    <!-- Required by MkDocs search -->
+    <script>var base_url = "../..";</script>
+
+    <!-- User defined extras -->
+    
+    
+
+    
+    <link href="../../extra.css" rel="stylesheet">
+    
+    <link href="../../stylesheets/mas-arch-diagram.css" rel="stylesheet">
+    
+
+    
+    <script src="../../search/main.js"></script>
+    
+  <link href="../../assets/stylesheets/glightbox.min.css" rel="stylesheet"><script src="../../assets/javascripts/glightbox.min.js"></script><style id="glightbox-style">
+            html.glightbox-open { overflow: initial; height: 100%; }
+            .gslide-title { margin-top: 0px; user-select: text; }
+            .gslide-desc { color: #666; user-select: text; }
+            .gslide-image img { background: black; }
+        </style></head>
+
+  <body class="md-grid" data-theme-default="g90">
+    <!-- Header -->
+    <cds-header aria-label="Maximo Application Suite CLI" class="md-header">
+      <cds-header-menu-button button-label-active="Close menu" button-label-inactive="Open menu"></cds-header-menu-button>
+      <cds-header-name href="../.." prefix="IBM">Maximo Application Suite CLI</cds-header-name>
+      <cds-header-nav menu-bar-label="IBM Maximo Application Suite CLI">
+          <cds-header-nav-item target="" href="https://ibm-mas.github.io/ansible-devops/">Ansible</cds-header-nav-item>
+          <cds-header-nav-item is-active="" target="" href="">CLI</cds-header-nav-item>
+      </cds-header-nav>
+
+      <div class="cds--header__global">
+<div class="md-theme-toggle" data-theme-default="g90">
+  <button class="md-theme-toggle__button" aria-label="Toggle theme" title="Toggle theme">
+    <svg class="md-theme-toggle__icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+      <path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-2.98 0-5.4-2.42-5.4-5.4 0-1.81.89-3.42 2.26-4.4-.44-.06-.9-.1-1.36-.1z"></path>
+    </svg>
+  </button>
+  <div class="md-theme-toggle__menu" hidden="">
+    <button class="md-theme-toggle__option" data-theme="white">
+      <span class="md-theme-toggle__label">Light</span>
+      <span class="md-theme-toggle__preview md-theme-toggle__preview--white"></span>
+    </button>
+    <button class="md-theme-toggle__option" data-theme="g10">
+      <span class="md-theme-toggle__label">Light Gray</span>
+      <span class="md-theme-toggle__preview md-theme-toggle__preview--g10"></span>
+    </button>
+    <button class="md-theme-toggle__option" data-theme="g90">
+      <span class="md-theme-toggle__label">Dark Gray</span>
+      <span class="md-theme-toggle__preview md-theme-toggle__preview--g90"></span>
+    </button>
+    <button class="md-theme-toggle__option" data-theme="g100">
+      <span class="md-theme-toggle__label">Dark</span>
+      <span class="md-theme-toggle__preview md-theme-toggle__preview--g100"></span>
+    </button>
+  </div>
+</div>
+        <cds-search id="header-search" label-text="Search" cds-search-input="search-event" expandable=""></cds-search>
+      </div>
+      <script>
+        var el = document.getElementById("header-search");
+        el.addEventListener("cds-search-input", function (ev) {
+          console.info(ev.detail.value)
+          document.getElementById("header-search-value").setAttribute("value", ev.detail.value);
+        });
+        el.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Enter') {
+            location.href="../../search.html?q=" + document.querySelector("#header-search").shadowRoot.querySelector("#input").value;
+          }
+        });
+      </script>
+
+      
+        <cds-header-nav>
+          <cds-header-nav-item href="https://github.com/ibm-mas/cli/blob/master/docs/guides/provision-rosa.md">Edit on GitHub</cds-header-nav-item>
+        </cds-header-nav>
+      
+    </cds-header>
+
+    <!-- Main container with three-column layout -->
+    <div class="md-container">
+      <!-- Left sidebar - Navigation -->
+      <aside class="md-sidebar md-sidebar--primary" data-md-component="sidebar">
+        <div class="md-sidebar__scrollwrap">
+          <div class="md-sidebar__inner">
+            <cds-side-nav aria-label="Side navigation">
+              <cds-side-nav-items>
+                
+                  
+  <cds-side-nav-menu title="OpenShift Management" active="" expanded="">
+    
+      
+  <cds-side-nav-menu-item href="../provision-roks/">
+    IBM Cloud ROKS
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../provision-aws/">
+    AWS (IPI)
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="./" active="" expanded="">
+    AWS ROSA
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../provision-fyre/">
+    IBM DevIT FYRE
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../configure-airgap/">
+    Airgap Configuration
+  </cds-side-nav-menu-item>
+
+    
+  </cds-side-nav-menu>
+
+                
+                  
+  <cds-side-nav-menu title="Image Mirroring">
+    
+      
+  <cds-side-nav-menu-item href="../private-registry/">
+    Private Registry
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../commands/mirror-redhat-images/">
+    Image Mirroring (Red Hat)
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../mirroring-v2/">
+    Image Mirroring (v2)
+  </cds-side-nav-menu-item>
+
+    
+  </cds-side-nav-menu>
+
+                
+                  
+  <cds-side-nav-menu title="Install and Configure">
+    
+      
+  <cds-side-nav-menu-item href="../install/">
+    Install
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../uninstall/">
+    Uninstall
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../commands/configure-mcpi/">
+    Configure MCPI
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../commands/configtool-oidc/">
+    OIDC Config Tool
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../aiservice-install/">
+    AI Service Install
+  </cds-side-nav-menu-item>
+
+    
+  </cds-side-nav-menu>
+
+                
+                  
+  <cds-side-nav-menu title="Update and Upgrade">
+    
+      
+  <cds-side-nav-menu-item href="../update/">
+    Update
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../upgrade/">
+    Upgrade
+  </cds-side-nav-menu-item>
+
+    
+  </cds-side-nav-menu>
+
+                
+                  
+  <cds-side-nav-menu title="Backup and Restore">
+    
+      
+  <cds-side-nav-menu-item href="../backup/">
+    Backup
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../restore/">
+    Restore
+  </cds-side-nav-menu-item>
+
+    
+  </cds-side-nav-menu>
+
+                
+                  
+  <cds-side-nav-menu title="Troubleshooting">
+    
+      
+  <cds-side-nav-menu-item href="../../commands/debug/">
+    Debug
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../must-gather/">
+    Must-Gather
+  </cds-side-nav-menu-item>
+
+    
+  </cds-side-nav-menu>
+
+                
+                  
+  <cds-side-nav-menu title="Examples">
+    
+      
+  <cds-side-nav-menu-item href="../../examples/eam-migration/">
+    EAM Migration
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../examples/mirror-db2/">
+    Mirror Db2 Images
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../examples/minimal-rbac/">
+    Minimal RBAC
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../image-validation/">
+    Image Validation
+  </cds-side-nav-menu-item>
+
+    
+  </cds-side-nav-menu>
+
+                
+                  
+  <cds-side-nav-menu title="Operator Catalogs">
+    
+      
+  <cds-side-nav-menu-item href="../../catalogs/">
+    Overview
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../catalogs/v9-261105-amd64/">
+    Nov 05 2026
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../catalogs/v9-261029-amd64/">
+    Oct 29 2026
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../catalogs/v9-260924-amd64/">
+    Sep 24 2026
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../catalogs/v9-260827-amd64/">
+    Aug 27 2026
+  </cds-side-nav-menu-item>
+
+    
+  </cds-side-nav-menu>
+
+                
+                  
+  <cds-side-nav-menu title="Reference">
+    
+      
+  <cds-side-nav-menu-item href="../../reference/dependencies-92/">
+    Dependencies (9.2)
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../reference/dependencies-91/">
+    Dependencies (9.1)
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../reference/topology/">
+    Topology
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../reference/cluster-extensions/">
+    Cluster Extensions
+  </cds-side-nav-menu-item>
+
+    
+  </cds-side-nav-menu>
+
+                
+              </cds-side-nav-items>
+            </cds-side-nav>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Main content area -->
+      <div class="md-content" data-md-component="content">
+        <article class="md-content__inner">
+          <!-- Breadcrumbs -->
+          <div class="md-breadcrumbs"><cds-breadcrumb no-trailing-slash="">
+  <cds-breadcrumb-item>
+    <cds-breadcrumb-link href="../..">Home</cds-breadcrumb-link>
+  </cds-breadcrumb-item>
+      <cds-breadcrumb-item>OpenShift Management</cds-breadcrumb-item>
+  <cds-breadcrumb-item>
+    <cds-breadcrumb-link href="#provision-openshift-on-aws-rosa">Provision OpenShift on AWS ROSA</cds-breadcrumb-link>
+  </cds-breadcrumb-item>
+
+  <cds-breadcrumb-item aria-current="page">
+    <cds-select id="breadcrumbs-toc" inline="" placeholder="..." oninput="changeAnchor(this.value)">
+    
+    
+      <cds-select-item value="#overview">Overview</cds-select-item>
+    
+      <cds-select-item value="#preparation">Preparation</cds-select-item>
+    
+      <cds-select-item value="#cluster-configuration">Cluster Configuration</cds-select-item>
+    
+      <cds-select-item value="#provisioning-modes">Provisioning Modes</cds-select-item>
+    
+      <cds-select-item value="#command-reference">Command Reference</cds-select-item>
+    
+      <cds-select-item value="#post-provisioning-steps">Post-Provisioning Steps</cds-select-item>
+    
+    </cds-select>
+  </cds-breadcrumb-item>
+</cds-breadcrumb>
+          </div>
+
+          <!-- Page content -->
+          <div class="rst-content">
+            
+            <h1 id="provision-openshift-on-aws-rosa">Provision OpenShift on AWS ROSA<a class="headerlink" href="#provision-openshift-on-aws-rosa" title="Permanent link">¶</a></h1>
+<h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">¶</a></h2>
+<p>The MAS CLI provides automated provisioning of Red Hat OpenShift Service on AWS (ROSA) clusters. ROSA is a managed OpenShift offering jointly operated by Red Hat and AWS, with the cluster running in your own AWS account.</p>
+<p>This guide covers obtaining the required credentials and provisioning a ROSA cluster using <code>mas provision-rosa</code>.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>This is different from <a href="../provision-aws/">provision-aws</a>, which uses Installer Provisioned Infrastructure (IPI) to deploy a self-managed OpenShift cluster on AWS.</p>
+</div>
+<h2 id="preparation">Preparation<a class="headerlink" href="#preparation" title="Permanent link">¶</a></h2>
+<h3 id="rosa-token">ROSA Token<a class="headerlink" href="#rosa-token" title="Permanent link">¶</a></h3>
+<p>The ROSA token authenticates the CLI with the Red Hat OpenShift Cluster Manager:</p>
+<ol>
+<li>Log in to <a href="https://console.redhat.com/openshift/token/rosa/show">Red Hat OpenShift Cluster Manager</a></li>
+<li>Copy the offline token shown on the page</li>
+</ol>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Treat your ROSA token as a password. Never commit it to source control or share it publicly.</p>
+</div>
+<h3 id="aws-credentials">AWS Credentials<a class="headerlink" href="#aws-credentials" title="Permanent link">¶</a></h3>
+<p>You will need an AWS access key ID and secret access key for an AWS account that has been <a href="https://console.aws.amazon.com/rosa/home">enabled for ROSA</a>. The IAM user must have permission to create the ROSA account roles, the cluster itself, and EFS file systems.</p>
+<h3 id="cluster-admin-password">Cluster Admin Password<a class="headerlink" href="#cluster-admin-password" title="Permanent link">¶</a></h3>
+<p>A password for the <code>cluster-admin</code> user that will be created on the cluster. Choose a strong password as this user has full administrative access to the cluster.</p>
+<h3 id="openshift-version">OpenShift Version<a class="headerlink" href="#openshift-version" title="Permanent link">¶</a></h3>
+<p>Specify the full OpenShift version to install (e.g. <code>4.22.8</code>). Refer to the <a href="https://www.ibm.com/docs/en/mas-cd/continuous-delivery">MAS system requirements</a> for version compatibility.</p>
+<h2 id="cluster-configuration">Cluster Configuration<a class="headerlink" href="#cluster-configuration" title="Permanent link">¶</a></h2>
+<h3 id="worker-nodes">Worker Nodes<a class="headerlink" href="#worker-nodes" title="Permanent link">¶</a></h3>
+<p>MAS requires a minimum of 3 worker nodes for high availability. The default worker machine type is <code>m5.4xlarge</code> (16 vCPU, 64 GB memory).</p>
+<h3 id="storage">Storage<a class="headerlink" href="#storage" title="Permanent link">¶</a></h3>
+<p>After the cluster is ready the provisioner configures Amazon EFS storage classes on the cluster.</p>
+<h3 id="turbonomic-integration-optional">Turbonomic Integration (Optional)<a class="headerlink" href="#turbonomic-integration-optional" title="Permanent link">¶</a></h3>
+<p>If a Turbonomic target name is supplied, the cluster will be registered with your Turbonomic server.</p>
+<h2 id="provisioning-modes">Provisioning Modes<a class="headerlink" href="#provisioning-modes" title="Permanent link">¶</a></h2>
+<h3 id="interactive-mode">Interactive Mode<a class="headerlink" href="#interactive-mode" title="Permanent link">¶</a></h3>
+<p>Interactive mode guides you through the provisioning process with prompts for all configuration options.</p>
+<pre><code class="language-bash">docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-rosa
+</code></pre>
+<p>The interactive session will:</p>
+<ol>
+<li>Prompt for the ROSA token and cluster admin password</li>
+<li>Prompt for AWS credentials and region</li>
+<li>Request cluster name, OpenShift version and worker node configuration</li>
+<li>Optionally configure Turbonomic integration</li>
+<li>Display a summary and request confirmation</li>
+</ol>
+<h3 id="non-interactive-mode">Non-Interactive Mode<a class="headerlink" href="#non-interactive-mode" title="Permanent link">¶</a></h3>
+<p>Non-interactive mode is ideal for automation and CI/CD pipelines. All required parameters must be provided via command-line arguments or environment variables.</p>
+<pre><code class="language-bash">export ROSA_TOKEN=your-rosa-token
+export ROSA_CLUSTER_ADMIN_PASSWORD=your-admin-password #pragma: allowlist secret
+export AWS_ACCESS_KEY_ID=your-access-key-id
+export AWS_SECRET_ACCESS_KEY=your-secret-access-key #pragma: allowlist secret
+
+docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-rosa \
+  -t $ROSA_TOKEN \
+  -p $ROSA_CLUSTER_ADMIN_PASSWORD \
+  -a $AWS_ACCESS_KEY_ID \
+  -k $AWS_SECRET_ACCESS_KEY \
+  -r us-east-1 \
+  -c mas-rosa-cluster \
+  -v 4.22.8 \
+  --worker-count 3 \
+  --worker-flavor m5.4xlarge \
+  --no-confirm
+</code></pre>
+<h2 id="command-reference">Command Reference<a class="headerlink" href="#command-reference" title="Permanent link">¶</a></h2>
+<h3 id="rosa-credentials">ROSA Credentials<a class="headerlink" href="#rosa-credentials" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>-t, --rosa-token ROSA_TOKEN</code> - Red Hat OpenShift Cluster Manager API token (required)</li>
+<li><code>-p, --admin-password ROSA_CLUSTER_ADMIN_PASSWORD</code> - Password for the cluster-admin user (required)</li>
+</ul>
+<h3 id="aws-credentials_1">AWS Credentials<a class="headerlink" href="#aws-credentials_1" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>-a, --accesskeyid AWS_ACCESS_KEY_ID</code> - AWS access key ID (required)</li>
+<li><code>-k, --secretkey AWS_SECRET_ACCESS_KEY</code> - AWS secret access key (required)</li>
+<li><code>-r, --region AWS_DEFAULT_REGION</code> - AWS region for the cluster, e.g., <code>us-east-1</code></li>
+</ul>
+<h3 id="cluster-configuration_1">Cluster Configuration<a class="headerlink" href="#cluster-configuration_1" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>-c, --cluster-name CLUSTER_NAME</code> - Cluster name (required)</li>
+<li><code>-v, --ocp-version OCP_VERSION</code> - OpenShift version, e.g., <code>4.22.8</code> (required)</li>
+</ul>
+<h3 id="worker-node-configuration">Worker Node Configuration<a class="headerlink" href="#worker-node-configuration" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>--worker-count ROSA_COMPUTE_NODES</code> - Number of worker nodes (required)</li>
+<li><code>--worker-flavor ROSA_COMPUTE_MACHINE_TYPE</code> - AWS machine type of the worker nodes, e.g., <code>m5.4xlarge</code> (default: <code>m5.4xlarge</code>)</li>
+</ul>
+<h3 id="turbonomic-integration">Turbonomic Integration<a class="headerlink" href="#turbonomic-integration" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>--turbonomic-name TURBONOMIC_TARGET_NAME</code> - Target name in Turbonomic</li>
+<li><code>--turbonomic-url TURBONOMIC_SERVER_URL</code> - Turbonomic server URL</li>
+<li><code>--turbonomic-version TURBONOMIC_SERVER_VERSION</code> - Turbonomic server version</li>
+<li><code>--turbonomic-username TURBONOMIC_USERNAME</code> - Turbonomic username</li>
+<li><code>--turbonomic-password TURBONOMIC_PASSWORD</code> - Turbonomic password</li>
+</ul>
+<h3 id="other-options">Other Options<a class="headerlink" href="#other-options" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>--no-confirm</code> - Skip confirmation prompt</li>
+<li><code>-h, --help</code> - Display help message</li>
+</ul>
+<h2 id="post-provisioning-steps">Post-Provisioning Steps<a class="headerlink" href="#post-provisioning-steps" title="Permanent link">¶</a></h2>
+<h3 id="accessing-your-cluster">Accessing Your Cluster<a class="headerlink" href="#accessing-your-cluster" title="Permanent link">¶</a></h3>
+<p>When provisioning completes the CLI connects to the new cluster and prints the OpenShift console URL. Log in as the <code>cluster-admin</code> user with the password you supplied.</p>
+<p>To retrieve the cluster details at any time:</p>
+<pre><code class="language-bash">rosa login --token $ROSA_TOKEN
+rosa describe cluster -c mas-rosa-cluster
+</code></pre>
+<h3 id="verifying-cluster-health">Verifying Cluster Health<a class="headerlink" href="#verifying-cluster-health" title="Permanent link">¶</a></h3>
+<p>Check that all nodes are ready:</p>
+<pre><code class="language-bash">oc get nodes
+</code></pre>
+<p>Verify storage classes are available:</p>
+<pre><code class="language-bash">oc get storageclass
+</code></pre>
+<h3 id="next-steps">Next Steps<a class="headerlink" href="#next-steps" title="Permanent link">¶</a></h3>
+<p>With your ROSA cluster provisioned, you can proceed to:</p>
+<ul>
+<li><a href="../install/">Install MAS</a></li>
+</ul>
+            
+          </div>
+
+          <!-- Navigation footer (prev/next) -->
+<nav class="md-footer-nav" aria-label="Footer navigation">
+  <div class="md-footer-nav__inner">
+    <a href="../provision-aws/" class="md-footer-nav__link md-footer-nav__link--prev" rel="prev">
+      <div class="md-footer-nav__direction">
+        <svg class="md-footer-nav__icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"></path>
+        </svg>
+        <span>Previous</span>
+      </div>
+      <div class="md-footer-nav__title">
+        <span class="md-footer-nav__title-text">AWS (IPI)</span>
+      </div>
+    </a>
+    <a href="../provision-fyre/" class="md-footer-nav__link md-footer-nav__link--next" rel="next">
+      <div class="md-footer-nav__direction">
+        <span>Next</span>
+        <svg class="md-footer-nav__icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"></path>
+        </svg>
+      </div>
+      <div class="md-footer-nav__title">
+        <span class="md-footer-nav__title-text">IBM DevIT FYRE</span>
+      </div>
+    </a>
+  </div>
+</nav>
+        </article>
+      </div>
+
+      <!-- Right sidebar - Table of Contents -->
+      <aside class="md-sidebar md-sidebar--secondary" data-md-component="toc">
+<nav class="md-sidebar md-sidebar--secondary" aria-label="Table of contents">
+  <div class="md-sidebar__scrollwrap">
+    <div class="md-sidebar__inner">
+      <div class="md-toc">
+        <div class="md-toc__title">On this page</div>
+        <ul class="md-toc__list">
+              <li class="md-toc__item">
+                <a href="#overview" class="md-toc__link" data-md-level="1">
+                  Overview
+                </a>
+              </li>
+              <li class="md-toc__item">
+                <a href="#preparation" class="md-toc__link" data-md-level="1">
+                  Preparation
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#rosa-token" class="md-toc__link" data-md-level="2">
+                          ROSA Token
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#aws-credentials" class="md-toc__link" data-md-level="2">
+                          AWS Credentials
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#cluster-admin-password" class="md-toc__link" data-md-level="2">
+                          Cluster Admin Password
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#openshift-version" class="md-toc__link" data-md-level="2">
+                          OpenShift Version
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#cluster-configuration" class="md-toc__link" data-md-level="1">
+                  Cluster Configuration
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#worker-nodes" class="md-toc__link" data-md-level="2">
+                          Worker Nodes
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#storage" class="md-toc__link" data-md-level="2">
+                          Storage
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#turbonomic-integration-optional" class="md-toc__link" data-md-level="2">
+                          Turbonomic Integration (Optional)
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#provisioning-modes" class="md-toc__link" data-md-level="1">
+                  Provisioning Modes
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#interactive-mode" class="md-toc__link" data-md-level="2">
+                          Interactive Mode
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#non-interactive-mode" class="md-toc__link" data-md-level="2">
+                          Non-Interactive Mode
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#command-reference" class="md-toc__link" data-md-level="1">
+                  Command Reference
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#rosa-credentials" class="md-toc__link" data-md-level="2">
+                          ROSA Credentials
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#aws-credentials_1" class="md-toc__link" data-md-level="2">
+                          AWS Credentials
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#cluster-configuration_1" class="md-toc__link" data-md-level="2">
+                          Cluster Configuration
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#worker-node-configuration" class="md-toc__link" data-md-level="2">
+                          Worker Node Configuration
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#turbonomic-integration" class="md-toc__link" data-md-level="2">
+                          Turbonomic Integration
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#other-options" class="md-toc__link" data-md-level="2">
+                          Other Options
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#post-provisioning-steps" class="md-toc__link" data-md-level="1">
+                  Post-Provisioning Steps
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#accessing-your-cluster" class="md-toc__link" data-md-level="2">
+                          Accessing Your Cluster
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#verifying-cluster-health" class="md-toc__link" data-md-level="2">
+                          Verifying Cluster Health
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#next-steps" class="md-toc__link" data-md-level="2">
+                          Next Steps
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</nav>
+      </aside>
+    </div>
+
+    <!-- Footer - Full width outside container -->
+    <footer class="md-footer">
+      Built with <a href="https://www.mkdocs.org/">MkDocs</a> using <a href="https://github.com/durera/mkdocs-carbon">Carbon theme</a>
+    </footer>
+  
+<script id="init-glightbox">const lightbox = GLightbox({"touchNavigation": false, "loop": false, "zoomable": true, "draggable": true, "openEffect": "zoom", "closeEffect": "zoom", "slideEffect": "slide"});
+</script></body></html>

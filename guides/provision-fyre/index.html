@@ -135,6 +135,12 @@
 
     
       
+  <cds-side-nav-menu-item href="../provision-rosa/">
+    AWS ROSA
+  </cds-side-nav-menu-item>
+
+    
+      
   <cds-side-nav-menu-item href="./" active="" expanded="">
     IBM DevIT FYRE
   </cds-side-nav-menu-item>
@@ -159,14 +165,14 @@
 
     
       
-  <cds-side-nav-menu-item href="../image-mirroring/">
-    Image Mirroring (IBM)
+  <cds-side-nav-menu-item href="../../commands/mirror-redhat-images/">
+    Image Mirroring (Red Hat)
   </cds-side-nav-menu-item>
 
     
       
-  <cds-side-nav-menu-item href="../../commands/mirror-redhat-images/">
-    Image Mirroring (Red Hat)
+  <cds-side-nav-menu-item href="../mirroring-v2/">
+    Image Mirroring (v2)
   </cds-side-nav-menu-item>
 
     
@@ -566,6 +572,23 @@ docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-fyre \
   --nfs-image-registry-size 100 \
   --no-confirm
 </code></pre>
+<h3 id="quota-efficient-development-cluster">Quota-Efficient Development Cluster<a class="headerlink" href="#quota-efficient-development-cluster" title="Permanent link">¶</a></h3>
+<p>Minimise disk quota consumption on development and test clusters by overriding the default base disk sizes (250 GB per worker, 100 GB per master):</p>
+<pre><code class="language-bash">docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-fyre \
+  -u $FYRE_USERNAME \
+  -a $FYRE_APIKEY \
+  -p 225 \
+  -q product_group \
+  -c dev-cluster \
+  -v 4.15 \
+  --worker-count 3 \
+  --worker-cpu 8 \
+  --worker-memory 32 \
+  --worker-base-disk 40 \
+  --master-base-disk 40 \
+  --storage nfs \
+  --no-confirm
+</code></pre>
 <h3 id="cluster-with-odf-storage">Cluster with ODF Storage<a class="headerlink" href="#cluster-with-odf-storage" title="Permanent link">¶</a></h3>
 <p>Configuration with OpenShift Data Foundation for production-like storage:</p>
 <pre><code class="language-bash">docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-fyre \
@@ -620,6 +643,8 @@ docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-fyre \
 <li><code>--worker-cpu FYRE_WORKER_CPU</code> - CPUs per worker node (default: 8)</li>
 <li><code>--worker-memory FYRE_WORKER_MEMORY</code> - Memory per worker in GB (default: 32)</li>
 <li><code>--worker-additional-disks FYRE_WORKER_ADDITIONAL_DISKS</code> - Comma-separated disk sizes in GB (optional)</li>
+<li><code>--worker-base-disk FYRE_WORKER_BASE_DISK</code> - Base disk size in GB per worker node, 40-500 (default: 250, optional, product_group quota only)</li>
+<li><code>--master-base-disk FYRE_MASTER_BASE_DISK</code> - Base disk size in GB per master node, 40-500 (default: 100, optional, product_group quota only)</li>
 <li><code>--fyre-cluster-size FYRE_CLUSTER_SIZE</code> - Quick burn size: <code>medium</code> or <code>large</code> (optional)</li>
 </ul>
 <h3 id="storage-configuration">Storage Configuration<a class="headerlink" href="#storage-configuration" title="Permanent link">¶</a></h3>
@@ -744,7 +769,7 @@ docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-fyre \
           <!-- Navigation footer (prev/next) -->
 <nav class="md-footer-nav" aria-label="Footer navigation">
   <div class="md-footer-nav__inner">
-    <a href="../provision-aws/" class="md-footer-nav__link md-footer-nav__link--prev" rel="prev">
+    <a href="../provision-rosa/" class="md-footer-nav__link md-footer-nav__link--prev" rel="prev">
       <div class="md-footer-nav__direction">
         <svg class="md-footer-nav__icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
           <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"></path>
@@ -752,7 +777,7 @@ docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-fyre \
         <span>Previous</span>
       </div>
       <div class="md-footer-nav__title">
-        <span class="md-footer-nav__title-text">AWS (IPI)</span>
+        <span class="md-footer-nav__title-text">AWS ROSA</span>
       </div>
     </a>
     <a href="../configure-airgap/" class="md-footer-nav__link md-footer-nav__link--next" rel="next">
@@ -863,6 +888,11 @@ docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-fyre \
                       <li class="md-toc__item">
                         <a href="#standard-mas-installation-cluster" class="md-toc__link" data-md-level="2">
                           Standard MAS Installation Cluster
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#quota-efficient-development-cluster" class="md-toc__link" data-md-level="2">
+                          Quota-Efficient Development Cluster
                         </a>
                       </li>
                       <li class="md-toc__item">

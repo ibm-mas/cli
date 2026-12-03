@@ -135,6 +135,12 @@
 
     
       
+  <cds-side-nav-menu-item href="../../guides/provision-rosa/">
+    AWS ROSA
+  </cds-side-nav-menu-item>
+
+    
+      
   <cds-side-nav-menu-item href="../../guides/provision-fyre/">
     IBM DevIT FYRE
   </cds-side-nav-menu-item>
@@ -159,14 +165,14 @@
 
     
       
-  <cds-side-nav-menu-item href="../../guides/image-mirroring/">
-    Image Mirroring (IBM)
+  <cds-side-nav-menu-item href="../mirror-redhat-images/">
+    Image Mirroring (Red Hat)
   </cds-side-nav-menu-item>
 
     
       
-  <cds-side-nav-menu-item href="../mirror-redhat-images/">
-    Image Mirroring (Red Hat)
+  <cds-side-nav-menu-item href="../../guides/mirroring-v2/">
+    Image Mirroring (v2)
   </cds-side-nav-menu-item>
 
     
@@ -517,6 +523,24 @@ Additional options for pre-install.
 <li>MAS channel 9.2.x or later</li>
 <li>Access to the target OpenShift cluster</li>
 </ul>
+<h3 id="running-with-uvx">Running with uvx<a class="headerlink" href="#running-with-uvx" title="Permanent link">¶</a></h3>
+<p><code>mas pre-install</code> is available in both the container image and the standalone CLI:</p>
+<pre><code class="language-bash">uvx mas-cli pre-install \
+  --mas-instance-id prod1 \
+  --mas-channel 9.2.x \
+  --admin-mode cluster \
+  --no-confirm
+</code></pre>
+<p>The RBAC manifests are applied from the <a href="https://github.com/ibm-mas/pre-install">ibm-mas/pre-install</a> repository. They are located in the following order:</p>
+<ol>
+<li>The directory named by the <code>MAS_PREINSTALL_RBAC_DIR</code> environment variable, if set. The directory must contain <code>maximo-operator-catalog/operators</code> and/or <code>openshift-platform/operators</code>. If it is set but is not a directory the command fails rather than falling back.</li>
+<li><code>/opt/app-root/rbac</code>, which is populated when the container image is built.</li>
+<li>The copy bundled inside the <code>mas-cli</code> package, which is what <code>uvx</code> and <code>uv tool install</code> use.</li>
+</ol>
+<p>The bundled copy is fixed at the time the <code>mas-cli</code> release was built.  Use <code>MAS_PREINSTALL_RBAC_DIR</code> to apply newer or customised manifests.</p>
+<p>To find out which <code>ibm-mas/pre-install</code> commit a release ships, read <code>SOURCE.json</code> from the installed package. The location of the directory that was used is also written to <code>mas.log</code> each time the command runs.</p>
+<pre><code class="language-bash">uvx --from mas-cli python -c "import json, mas.cli.rbac_utils as r, os; print(open(os.path.join(r.PACKAGED_PREINSTALL_RBAC_DIR, 'SOURCE.json')).read())"
+</code></pre>
 <div class="admonition warning">
 <p class="admonition-title">Administrator Permissions Required</p>
 <p>The <code>mas pre-install</code> command requires cluster administrator permissions. If you do not have these permissions, the command will fail with an error message.</p>
@@ -595,6 +619,11 @@ Additional options for pre-install.
                       <li class="md-toc__item">
                         <a href="#requirements" class="md-toc__link" data-md-level="2">
                           Requirements
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#running-with-uvx" class="md-toc__link" data-md-level="2">
+                          Running with uvx
                         </a>
                       </li>
                   </ul>

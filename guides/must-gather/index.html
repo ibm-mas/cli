@@ -135,6 +135,12 @@
 
     
       
+  <cds-side-nav-menu-item href="../provision-rosa/">
+    AWS ROSA
+  </cds-side-nav-menu-item>
+
+    
+      
   <cds-side-nav-menu-item href="../provision-fyre/">
     IBM DevIT FYRE
   </cds-side-nav-menu-item>
@@ -159,14 +165,14 @@
 
     
       
-  <cds-side-nav-menu-item href="../image-mirroring/">
-    Image Mirroring (IBM)
+  <cds-side-nav-menu-item href="../../commands/mirror-redhat-images/">
+    Image Mirroring (Red Hat)
   </cds-side-nav-menu-item>
 
     
       
-  <cds-side-nav-menu-item href="../../commands/mirror-redhat-images/">
-    Image Mirroring (Red Hat)
+  <cds-side-nav-menu-item href="../mirroring-v2/">
+    Image Mirroring (v2)
   </cds-side-nav-menu-item>
 
     
@@ -536,6 +542,32 @@ Available collectors: ocp, db2, kafka, mongodb, cp4d, cert-manager, grafana, sls
   </tbody>
 </table>
 
+<h3 id="sls-content-controls">SLS Content Controls<a class="headerlink" href="#sls-content-controls" title="Permanent link">¶</a></h3>
+<table style="width: 100%; table-layout: fixed;">
+  <colgroup>
+    <col style="width: 25%;">
+    <col style="width: 15%;">
+    <col style="width: 15%;">
+    <col style="width: 45%;">
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Option</th>
+      <th>Type</th>
+      <th>Default</th>
+      <th>Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>--sls-namespaces</code></td>
+      <td><code>str</code></td>
+      <td>-</td>
+      <td>Collect these SLS namespaces (comma-separated list) instead of the SLS bound to the MAS instances</td>
+    </tr>
+  </tbody>
+</table>
+
 <h3 id="ai-service-content-controls">AI Service Content Controls<a class="headerlink" href="#ai-service-content-controls" title="Permanent link">¶</a></h3>
 <table style="width: 100%; table-layout: fixed;">
   <colgroup>
@@ -741,6 +773,24 @@ uvx mas-cli must-gather -d /mnt/home/must-gather --collectors mas --mas-instance
 # Collect only MAS and SLS, skip OCP and other dependencies
 uvx mas-cli must-gather -d /mnt/home/must-gather --collectors mas,sls --mas-instance-ids "inst3" --mas-app-ids "manage"
 </code></pre>
+<h3 id="sls-collection">SLS Collection<a class="headerlink" href="#sls-collection" title="Permanent link">¶</a></h3>
+<p>The SLS collector never collects every SLS in the cluster. The SLS to collect is chosen in this order:</p>
+<ol>
+<li><strong><code>--sls-namespaces</code></strong>: if set, exactly those namespaces are collected (each must contain a <code>LicenseService</code>).</li>
+<li><strong>The SLS bound to the MAS instances</strong>: otherwise the <code>SlsCfg</code> in each MAS instance's core namespace is used to find its SLS. The instances are those in <code>--mas-instance-ids</code>, or every MAS instance in the cluster when it is not set.</li>
+<li><strong>Neither finds an SLS</strong>: an error is logged that no <code>LicenseService</code> was found bound to the MAS instance(s), and no SLS is collected. The other collectors still run.</li>
+</ol>
+<pre><code class="language-bash"># Only the SLS used by inst1, other SLS instances on the cluster are not collected
+uvx mas-cli must-gather -d /mnt/home/must-gather --collectors mas,sls --mas-instance-ids "inst1"
+
+# Explicitly target an SLS, for example one that is not bound to a MAS instance in this cluster
+uvx mas-cli must-gather -d /mnt/home/must-gather --collectors sls --sls-namespaces "ibm-sls"
+</code></pre>
+<p>If only some of the requested instances have an SLS in the cluster, those are collected and a warning is logged for the others. An SLS that is external to the cluster cannot be collected.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>These options limit the content collected, but they are not a security boundary. On multi-tenant clusters, run the must-gather with an account scoped to the namespaces that tenant is permitted to see.</p>
+</div>
 <h3 id="containerized-execution">Containerized Execution<a class="headerlink" href="#containerized-execution" title="Permanent link">¶</a></h3>
 <p>You can also run the must-gather in a containerized environment:</p>
 <p>Using Docker:</p>
@@ -826,6 +876,11 @@ podman run --rm -v /data:/mnt/home:z quay.io/ibmmas/cli /bin/bash -c "oc login -
                         </a>
                       </li>
                       <li class="md-toc__item">
+                        <a href="#sls-content-controls" class="md-toc__link" data-md-level="2">
+                          SLS Content Controls
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
                         <a href="#ai-service-content-controls" class="md-toc__link" data-md-level="2">
                           AI Service Content Controls
                         </a>
@@ -870,6 +925,11 @@ podman run --rm -v /data:/mnt/home:z quay.io/ibmmas/cli /bin/bash -c "oc login -
                       <li class="md-toc__item">
                         <a href="#target-specific-applications" class="md-toc__link" data-md-level="2">
                           Target Specific Applications
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#sls-collection" class="md-toc__link" data-md-level="2">
+                          SLS Collection
                         </a>
                       </li>
                       <li class="md-toc__item">
