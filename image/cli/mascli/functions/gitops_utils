@@ -793,6 +793,7 @@ function github_app_get_token() {
   fi
 
   (umask 077; printf '%s\n%s\n' "${EXPIRES}" "${TOKEN}" > "${CACHE_FILE}")
+  echo "$(logts) github_app: using GitHub App ${APP_ID} installation token for ${GITHUB_HOST}/${GITHUB_ORG}/${GITHUB_REPO}" >&2
   echo "${TOKEN}"
 }
 
@@ -805,6 +806,7 @@ function github_git_credentials() {
     APP_TOKEN=$(github_app_get_token "$1" "$2" "$3") || return 1
     echo "x-access-token:${APP_TOKEN}"
   else
+    echo "$(logts) github_app: GITHUB_APP_ID/GITHUB_APP_PRIVATE_KEY not set, using GITHUB_PAT for ${1}/${2}/${3}" >&2
     echo "git:${GITHUB_PAT}"
   fi
 }
