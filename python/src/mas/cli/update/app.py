@@ -511,9 +511,9 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
             list: Ordered list of catalog version strings, newest first.
         """
         return [
+            "v9-261207-amd64",
             "v9-261105-amd64",
             "v9-261029-amd64",
-            "v9-260924-amd64",
         ]
 
     def chooseCatalog(self) -> None:
@@ -522,9 +522,9 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
         self.printDescription(
             [
                 "Select MAS Catalog",
-                "  1) Nov 05 2026 Update (MAS 9.2.10, 9.1.29, 9.0.35, 8.11.34, &amp; 8.10.37)",
-                "  2) Oct 29 2026 Update (MAS 9.2.9, 9.1.28, 9.0.34, 8.11.34, &amp; 8.10.37)",
-                "  3) Sep 24 2026 Update (MAS 9.2.7, 9.1.26, 9.0.32, 8.11.34, &amp; 8.10.37)",
+                "  1) Dec 07 2026 Update (MAS 9.2.10, 9.1.29, 9.0.35, 8.11.34, &amp; 8.10.37)",
+                "  2) Nov 05 2026 Update (MAS 9.2.10, 9.1.29, 9.0.35, 8.11.34, &amp; 8.10.37)",
+                "  3) Oct 29 2026 Update (MAS 9.2.9, 9.1.28, 9.0.34, 8.11.34, &amp; 8.10.37)",
             ]
         )
         self.promptForListSelect("Select catalog version", self.getCatalogOptions(), "mas_catalog_version", default=1)
