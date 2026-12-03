@@ -607,7 +607,8 @@ function manage_customer_mref_password() {
 #
 # Environment variables:
 #   GHE_MIRROR_URL  - full https URL of the mirror repo, e.g. https://ibm.ghe.com/sw-gitops/maximo-test
-#   GHC_GITHUB_PAT  - PAT for the mirror GitHub instance
+#   GHC_GITHUB_APP_ID and GHC_GITHUB_APP_PRIVATE_KEY - GitHub App of the mirror GitHub instance (preferred)
+#   GHC_GITHUB_PAT  - PAT for the mirror GitHub instance, used when the GitHub App is not configured
 #
 # Parameters:
 #   $1 - local git repo directory
@@ -616,14 +617,32 @@ function mirror_push_to_secondary_remote() {
   local MIRROR_REPO_DIR="$1"
   local MIRROR_BRANCH="$2"
 
-  if [[ -z "${GHC_GITHUB_PAT}" ]]; then
-    echo "$(logts) WARNING: mirror: GHE_MIRROR_URL is set but GHC_GITHUB_PAT is not, skipping mirror push"
+  local MIRROR_URL="${GHE_MIRROR_URL%/}"
+  local MIRROR_USE_APP=false
+  if [[ -n "${GHC_GITHUB_APP_ID}" && -n "${GHC_GITHUB_APP_PRIVATE_KEY}" ]]; then
+    MIRROR_USE_APP=true
+  elif [[ -z "${GHC_GITHUB_PAT}" ]]; then
+    echo "$(logts) WARNING: mirror: GHE_MIRROR_URL is set but neither the GitHub App (GHC_GITHUB_APP_ID, GHC_GITHUB_APP_PRIVATE_KEY) nor GHC_GITHUB_PAT is set, skipping mirror push"
     return 0
   fi
 
-  # Insert the credentials after the scheme: https://host/org/repo -> https://git:PAT@host/org/repo
-  local MIRROR_URL="${GHE_MIRROR_URL%/}"
-  local MIRROR_AUTH_URL="https://git:${GHC_GITHUB_PAT}@${MIRROR_URL#https://}"
+  local MIRROR_HOST MIRROR_ORG MIRROR_REPO
+  if [[ "${MIRROR_URL}" =~ ^https://([^/]+)/([^/]+)/([^/]+)$ ]]; then
+    MIRROR_HOST=${BASH_REMATCH[1]}
+    MIRROR_ORG=${BASH_REMATCH[2]}
+    MIRROR_REPO=${BASH_REMATCH[3]%.git}
+  elif [[ "${MIRROR_USE_APP}" == "true" ]]; then
+    echo "$(logts) WARNING: mirror: can not read host/org/repo from GHE_MIRROR_URL (${MIRROR_URL}), skipping mirror push"
+    return 0
+  fi
+
+  # The secret embedded in the mirror URL, masked in git output. A GitHub App token is renewed on every attempt
+  local MIRROR_SECRET MIRROR_AUTH_URL
+  if [[ "${MIRROR_USE_APP}" != "true" ]]; then
+    MIRROR_SECRET="${GHC_GITHUB_PAT}"
+    # Insert the credentials after the scheme: https://host/org/repo -> https://git:PAT@host/org/repo
+    MIRROR_AUTH_URL="https://git:${MIRROR_SECRET}@${MIRROR_URL#https://}"
+  fi
   local mirror_retries=3
   local mirror_delay=10
   local mirror_rc=1
@@ -634,13 +653,26 @@ function mirror_push_to_secondary_remote() {
   ORIG_HEAD=$(git -C "${MIRROR_REPO_DIR}" rev-parse HEAD)
 
   for (( m=1; m<=mirror_retries; m++ )); do
+    if [[ "${MIRROR_USE_APP}" == "true" ]]; then
+      MIRROR_SECRET=$(github_app_get_token "${MIRROR_HOST}" "${MIRROR_ORG}" "${MIRROR_REPO}" "${GHC_GITHUB_APP_ID}" "${GHC_GITHUB_APP_PRIVATE_KEY}")
+      if [[ -z "${MIRROR_SECRET}" ]]; then
+        mirror_rc=1
+        echo "$(logts) mirror: attempt ${m} of ${mirror_retries} failed, no GitHub App token for ${MIRROR_ORG}/${MIRROR_REPO} on ${MIRROR_HOST}"
+        if (( m < mirror_retries )); then
+          sleep ${mirror_delay}
+        fi
+        continue
+      fi
+      MIRROR_AUTH_URL="https://x-access-token:${MIRROR_SECRET}@${MIRROR_HOST}/${MIRROR_ORG}/${MIRROR_REPO}.git"
+    fi
+
     # Step 1: pull first, but only if the branch already exists on the mirror
     echo ""
     echo "$(logts) git pull --rebase ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
     echo "-------------------------------------------------"
     if git -C "${MIRROR_REPO_DIR}" ls-remote --exit-code --heads "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" > /dev/null 2>&1; then
-      # Mask the PAT in any git output
-      git -C "${MIRROR_REPO_DIR}" pull --rebase "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" 2>&1 | sed "s/${GHC_GITHUB_PAT}/****/g"
+      # Mask the PAT / token in any git output
+      git -C "${MIRROR_REPO_DIR}" pull --rebase "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" 2>&1 | sed "s/${MIRROR_SECRET}/****/g"
       if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
         echo "$(logts) mirror: pull --rebase failed, aborting rebase"
         git -C "${MIRROR_REPO_DIR}" rebase --abort > /dev/null 2>&1
@@ -654,7 +686,7 @@ function mirror_push_to_secondary_remote() {
     echo "$(logts) git push ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
     echo "-------------------------------------------------"
     git -C "${MIRROR_REPO_DIR}" push "${MIRROR_AUTH_URL}" \
-      "refs/heads/${MIRROR_BRANCH}:refs/heads/${MIRROR_BRANCH}" 2>&1 | sed "s/${GHC_GITHUB_PAT}/****/g"
+      "refs/heads/${MIRROR_BRANCH}:refs/heads/${MIRROR_BRANCH}" 2>&1 | sed "s/${MIRROR_SECRET}/****/g"
     mirror_rc=${PIPESTATUS[0]}
     if [[ ${mirror_rc} -eq 0 ]]; then
       echo "$(logts) mirror: pushed ${MIRROR_BRANCH} to ${MIRROR_URL}"
@@ -675,6 +707,140 @@ function mirror_push_to_secondary_remote() {
   return 0
 }
 
+# GitHub App authentication
+# -----------------------------------------------------------------------------
+# When GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY are set, git operations against GitHub use a short lived (1 hour)
+# GitHub App installation token instead of GITHUB_PAT. Otherwise GITHUB_PAT is used as before.
+#   GITHUB_APP_ID           - the numeric App ID
+#   GITHUB_APP_PRIVATE_KEY  - the App private key, either PEM or base64 encoded PEM
+# The API base is https://<host>/api/v3 for GitHub Enterprise Server (e.g. github.ibm.com) and https://api.<host>
+# for GitHub Enterprise Cloud with data residency (e.g. ibm.ghe.com). A GitHub App belongs to one GitHub instance,
+# so the mirror (GHEC) uses its own App: GHC_GITHUB_APP_ID and GHC_GITHUB_APP_PRIVATE_KEY
+# Installation tokens are cached per repo in a file, and renewed when they are close to expiring
+GITHUB_APP_TOKEN_CACHE_DIR="${GITHUB_APP_TOKEN_CACHE_DIR:-/tmp/github-app-tokens}"
+
+# Prints the REST API base URL of a GitHub host
+# usage: github_api_base GITHUB_HOST
+function github_api_base() {
+  if [[ "$1" == *.ghe.com ]]; then
+    echo "https://api.$1"
+  else
+    echo "https://$1/api/v3"
+  fi
+}
+
+function github_app_enabled() {
+  [[ -n "${GITHUB_APP_ID}" && -n "${GITHUB_APP_PRIVATE_KEY}" ]]
+}
+
+# Prints a GitHub App installation token for the repo, or nothing (and returns 1) if it can't get one
+# Uses GITHUB_APP_ID/GITHUB_APP_PRIVATE_KEY unless an App ID and private key are given
+# usage: github_app_get_token GITHUB_HOST GITHUB_ORG GITHUB_REPO [APP_ID APP_PRIVATE_KEY]
+function github_app_get_token() {
+  local GITHUB_HOST=$1
+  local GITHUB_ORG=$2
+  local GITHUB_REPO=${3%.git}
+  local APP_ID=${4:-${GITHUB_APP_ID}}
+  local APP_PRIVATE_KEY=${5:-${GITHUB_APP_PRIVATE_KEY}}
+  local API_URL=$(github_api_base "${GITHUB_HOST}")
+
+  mkdir -p "${GITHUB_APP_TOKEN_CACHE_DIR}" && chmod 700 "${GITHUB_APP_TOKEN_CACHE_DIR}"
+  local CACHE_FILE="${GITHUB_APP_TOKEN_CACHE_DIR}/${GITHUB_HOST}_${GITHUB_ORG}_${GITHUB_REPO}"
+
+  # Reuse the cached token if it has more than 10 minutes left
+  if [[ -f "${CACHE_FILE}" ]]; then
+    local CACHED_EXPIRES=$(sed -n 1p "${CACHE_FILE}")
+    if [[ "${CACHED_EXPIRES}" =~ ^[0-9]+$ ]] && (( CACHED_EXPIRES - $(date +%s) > 600 )); then
+      sed -n 2p "${CACHE_FILE}"
+      return 0
+    fi
+  fi
+
+  local KEY_FILE=$(mktemp)
+  chmod 600 "${KEY_FILE}"
+  printf '%s\n' "${APP_PRIVATE_KEY}" > "${KEY_FILE}"
+  # Accept the private key base64 encoded as well as PEM
+  if ! grep -q "BEGIN" "${KEY_FILE}"; then
+    printf '%s' "${APP_PRIVATE_KEY}" | base64 -d > "${KEY_FILE}" 2> /dev/null
+  fi
+
+  local NOW=$(date +%s)
+  local JWT_HEADER=$(printf '{"alg":"RS256","typ":"JWT"}' | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+  local JWT_PAYLOAD=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((NOW-60)) $((NOW+540)) "${APP_ID}" | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+  local JWT_SIGNATURE=$(printf '%s.%s' "${JWT_HEADER}" "${JWT_PAYLOAD}" | openssl dgst -sha256 -sign "${KEY_FILE}" -binary 2> /dev/null | openssl base64 -A | tr '+/' '-_' | tr -d '=')
+  rm -f "${KEY_FILE}"
+  local JWT="${JWT_HEADER}.${JWT_PAYLOAD}.${JWT_SIGNATURE}"
+
+  local INSTALLATION_ID=$(curl -sf -H "Authorization: Bearer ${JWT}" -H "Accept: application/vnd.github+json" "${API_URL}/repos/${GITHUB_ORG}/${GITHUB_REPO}/installation" | jq -r '.id // empty')
+  if [[ -z "${INSTALLATION_ID}" ]]; then
+    echo "$(logts) github_app: failed to find the installation of GitHub App ${APP_ID} on ${GITHUB_ORG}/${GITHUB_REPO}" >&2
+    return 1
+  fi
+
+  local TOKEN_RESPONSE=$(curl -sf -X POST -H "Authorization: Bearer ${JWT}" -H "Accept: application/vnd.github+json" "${API_URL}/app/installations/${INSTALLATION_ID}/access_tokens")
+  local TOKEN=$(echo "${TOKEN_RESPONSE}" | jq -r '.token // empty')
+  if [[ -z "${TOKEN}" ]]; then
+    echo "$(logts) github_app: failed to get an installation token for ${GITHUB_ORG}/${GITHUB_REPO}" >&2
+    return 1
+  fi
+
+  # Tokens last 1 hour, fall back to 50 minutes if the expiry can't be read
+  local EXPIRES=$(( $(date +%s) + 3000 ))
+  local EXPIRES_AT=$(echo "${TOKEN_RESPONSE}" | jq -r '.expires_at // empty')
+  if [[ -n "${EXPIRES_AT}" ]]; then
+    local PARSED=$(date -u -d "${EXPIRES_AT}" +%s 2> /dev/null || date -u -j -f "%Y-%m-%dT%H:%M:%SZ" "${EXPIRES_AT}" +%s 2> /dev/null)
+    [[ "${PARSED}" =~ ^[0-9]+$ ]] && EXPIRES=${PARSED}
+  fi
+
+  (umask 077; printf '%s\n%s\n' "${EXPIRES}" "${TOKEN}" > "${CACHE_FILE}")
+  echo "${TOKEN}"
+}
+
+# Prints the credentials to embed in an https git URL, as user:secret
+# A GitHub App installation token if GITHUB_APP_ID/GITHUB_APP_PRIVATE_KEY are set, otherwise the GITHUB_PAT
+# usage: github_git_credentials GITHUB_HOST GITHUB_ORG GITHUB_REPO
+function github_git_credentials() {
+  if github_app_enabled; then
+    local APP_TOKEN
+    APP_TOKEN=$(github_app_get_token "$1" "$2" "$3") || return 1
+    echo "x-access-token:${APP_TOKEN}"
+  else
+    echo "git:${GITHUB_PAT}"
+  fi
+}
+
+# Points the origin remote of an existing clone at a fresh GitHub App token, so a push or pull made more than an
+# hour after the clone still works. Does nothing when the GitHub App is not in use or origin is not an https remote.
+# usage: github_refresh_origin_token LOCAL_REPO_DIR
+function github_refresh_origin_token() {
+  github_app_enabled || return 0
+
+  local REPO_DIR=$1
+  local ORIGIN_URL=$(git -C "${REPO_DIR}" remote get-url origin 2> /dev/null)
+  if [[ ! "${ORIGIN_URL}" =~ ^https://([^@/]+@)?([^/]+)/([^/]+)/([^/]+)$ ]]; then
+    return 0
+  fi
+  local HOST=${BASH_REMATCH[2]}
+  local ORG=${BASH_REMATCH[3]}
+  local REPO=${BASH_REMATCH[4]%.git}
+
+  local CREDENTIALS
+  CREDENTIALS=$(github_git_credentials "${HOST}" "${ORG}" "${REPO}") || return 1
+  git -C "${REPO_DIR}" remote set-url origin "https://${CREDENTIALS}@${HOST}/${ORG}/${REPO}.git"
+}
+
+# Prints the token for GitHub REST API calls against the repo: a GitHub App installation token if
+# GITHUB_APP_ID/GITHUB_APP_PRIVATE_KEY are set, otherwise the GITHUB_PAT. Prints nothing if no token is available.
+# Cheap to call per request, installation tokens are cached and renewed shortly before they expire
+# usage: github_api_token GITHUB_HOST GITHUB_ORG GITHUB_REPO
+function github_api_token() {
+  if github_app_enabled; then
+    github_app_get_token "$1" "$2" "$3"
+  else
+    echo "${GITHUB_PAT}"
+  fi
+}
+
 function clone_target_git_repo() {
   GITHUB_HOST=$1
   GITHUB_ORG=$2
@@ -691,9 +857,22 @@ function clone_target_git_repo() {
 for ((attempt=1; attempt<=retries; attempt++)); do
   if [ "$SSH_PATH" == "false" ]; then
     echo ""
-    echo "$(logts) git clone https://git:****@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH"
+    if github_app_enabled; then
+      echo "$(logts) git clone https://x-access-token:****@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH"
+    else
+      echo "$(logts) git clone https://git:****@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH"
+    fi
     echo "-------------------------------------------------"
-    git clone https://git:$GITHUB_PAT@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH
+    GIT_CREDENTIALS=$(github_git_credentials "$GITHUB_HOST" "$GITHUB_ORG" "$GITHUB_REPO")
+    if [[ -z "${GIT_CREDENTIALS}" ]]; then
+      echo "$(logts) git: failed to get credentials for $GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO"
+      CLONE_RC=1
+    else
+      git clone https://${GIT_CREDENTIALS}@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH
+      CLONE_RC=$?
+    fi
+    unset GIT_CREDENTIALS
+    (exit ${CLONE_RC})
   else
     echo ""
     echo "$(logts) git -c \"core.sshCommand=ssh -i $SSH_PATH -F /dev/null\" clone git@$GITHUB_HOST:$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH"
@@ -755,6 +934,7 @@ function save_to_target_git_repo() {
       echo ""
       echo "$(logts) git fetch origin $GIT_BRANCH"
       echo "-------------------------------------------------"
+      github_refresh_origin_token "$PWD" || return_code=$?
       git fetch origin $GIT_BRANCH || return_code=$?
 
       if [ $return_code -eq 0 ]; then
@@ -820,6 +1000,7 @@ function unlock_git_repo() {
     echo ""
     echo "$(logts) git push origin --delete ${GIT_LOCK_BRANCH}"
     echo "-------------------------------------------------"
+    github_refresh_origin_token "${GITOPS_REPO_DIR}" || true
     git -C "${GITOPS_REPO_DIR}" push origin --delete "${GIT_LOCK_BRANCH}" || exit 1
 
     echo ""
@@ -1179,6 +1360,7 @@ function clone_and_lock_target_git_repo() {
     echo
     echo "$(logts) git ls-remote --heads origin ${GIT_LOCK_BRANCH}"
     echo "-------------------------------------------------"
+    github_refresh_origin_token "${GITOPS_REPO_DIR}" || true
     LS_REMOTE_STDOUT=$(git -C "${GITOPS_REPO_DIR}" ls-remote --heads origin ${GIT_LOCK_BRANCH})
     if [[ -n "${LS_REMOTE_STDOUT}"  ]]; then
       echo "Lock branch ${GIT_LOCK_BRANCH} currently in use by another process, retry in ${RETRY_DELAY_SECONDS}s"
@@ -1231,6 +1413,7 @@ function clone_and_lock_target_git_repo() {
     echo
     echo "$(logts) git push --atomic -u origin ${GIT_LOCK_BRANCH}"
     echo "-------------------------------------------------"
+    github_refresh_origin_token "${GITOPS_REPO_DIR}" || true
     git -C "${GITOPS_REPO_DIR}" push --atomic -u origin "${GIT_LOCK_BRANCH}"
     GIT_PUSH_RC=$?
 
@@ -1270,6 +1453,7 @@ function clone_and_lock_target_git_repo() {
       echo
       echo "$(logts) git pull origin $GIT_BRANCH --rebase"
       echo "-------------------------------------------------"
+      github_refresh_origin_token "${GITOPS_REPO_DIR}" || true
       git -C "${GITOPS_REPO_DIR}" pull origin $GIT_BRANCH --rebase || exit 1
 
       echo
@@ -1318,6 +1502,7 @@ function git_push_with_retries {
     echo
     echo "$(logts) git pull origin $GIT_BRANCH --rebase"
     echo "-------------------------------------------------"
+    github_refresh_origin_token "${GITOPS_REPO_DIR}" || true
     git -C "${GITOPS_REPO_DIR}" pull origin "${GIT_BRANCH}" --rebase
 
     echo
@@ -1395,6 +1580,7 @@ function save_and_unlock_target_git_repo {
   echo
   echo "$(logts) git push -u origin ${GIT_LOCK_BRANCH}"
   echo "-------------------------------------------------"
+  github_refresh_origin_token "${GITOPS_REPO_DIR}" || exit 1
   git -C "${GITOPS_REPO_DIR}" push -u origin "${GIT_LOCK_BRANCH}" || exit 1
 
   # Merge back to master
@@ -1828,9 +2014,9 @@ function read_and_validate_pr_comments() {
   echo "Timeout: ${TIMEOUT_SECONDS} seconds" >&2
   echo "Poll Interval: ${POLL_INTERVAL} seconds" >&2
   echo "=================================================" >&2
-  if [[ -z "${GITHUB_PAT}" ]]; then
-    echo " Error: GITHUB_PAT environment variable is not set" >&2
-    echo "Please set GITHUB_PAT with a valid GitHub Personal Access Token" >&2
+  if [[ -z "$(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" ]]; then
+    echo " Error: no GitHub credentials, set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_PAT" >&2
+    echo "(a GitHub App needs to be installed on ${GITHUB_ORG}/${GITHUB_REPO})" >&2
     echo "Failed"
     return 0
   fi
@@ -1853,7 +2039,7 @@ function read_and_validate_pr_comments() {
     # Fetch all comments
     set +o pipefail
     COMMENTS_JSON=$(curl -s \
-      -H "Authorization: token ${GITHUB_PAT}" \
+      -H "Authorization: token $(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" \
       -H "Accept: application/vnd.github.v3+json" \
       "${COMMENT_API_URL}")
     CURL_RC=$?
@@ -2057,9 +2243,9 @@ function comment_on_pr() {
   echo "Comment: ${COMMENT_BODY}" >&2
   echo "=================================================" >&2
 
-  if [[ -z "${GITHUB_PAT}" ]]; then
-    echo " Error: GITHUB_PAT environment variable is not set" >&2
-    echo "Please set GITHUB_PAT with a valid GitHub Personal Access Token" >&2
+  if [[ -z "$(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" ]]; then
+    echo " Error: no GitHub credentials, set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_PAT" >&2
+    echo "(a GitHub App needs to be installed on ${GITHUB_ORG}/${GITHUB_REPO})" >&2
     return 0
   fi
 
@@ -2072,7 +2258,7 @@ function comment_on_pr() {
   # Post comment
   set +o pipefail
   local COMMENT_RESPONSE=$(curl -s -X POST \
-    -H "Authorization: token ${GITHUB_PAT}" \
+    -H "Authorization: token $(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" \
     -H "Accept: application/vnd.github.v3+json" \
     -H "Content-Type: application/json" \
     -d "${COMMENT_DATA}" \
@@ -2146,9 +2332,9 @@ function merge_pr() {
   echo "Retry Delay: ${RETRY_DELAY} seconds" >&2
   echo "=================================================" >&2
 
-  if [[ -z "${GITHUB_PAT}" ]]; then
-    echo " Error: GITHUB_PAT environment variable is not set" >&2
-    echo "Please set GITHUB_PAT with a valid GitHub Personal Access Token" >&2
+  if [[ -z "$(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" ]]; then
+    echo " Error: no GitHub credentials, set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_PAT" >&2
+    echo "(a GitHub App needs to be installed on ${GITHUB_ORG}/${GITHUB_REPO})" >&2
     return 0
   fi
 
@@ -2189,7 +2375,7 @@ function merge_pr() {
     # Attempt to merge the PR
     set +o pipefail
     local MERGE_RESPONSE=$(curl -s -X PUT \
-      -H "Authorization: token ${GITHUB_PAT}" \
+      -H "Authorization: token $(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" \
       -H "Accept: application/vnd.github.v3+json" \
       -H "Content-Type: application/json" \
       -d "${MERGE_DATA}" \
@@ -2398,9 +2584,9 @@ function create_single_threaded_pr() {
   echo "PR Title: ${PR_TITLE}" >&2
   echo "=================================================" >&2
 
-  if [[ -z "${GITHUB_PAT}" ]]; then
-    echo " Error: GITHUB_PAT environment variable is not set" >&2
-    echo "Please set GITHUB_PAT with a valid GitHub Personal Access Token" >&2
+  if [[ -z "$(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" ]]; then
+    echo " Error: no GitHub credentials, set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_PAT" >&2
+    echo "(a GitHub App needs to be installed on ${GITHUB_ORG}/${GITHUB_REPO})" >&2
     exit 1
   fi
 
@@ -2412,7 +2598,7 @@ function create_single_threaded_pr() {
   local API_URL="https://api.${GITHUB_HOST}/repos/${GITHUB_ORG}/${GITHUB_REPO}/pulls?state=open"
 
   set +o pipefail
-  local OPEN_PRS=$(curl -s -H "Authorization: token ${GITHUB_PAT}" \
+  local OPEN_PRS=$(curl -s -H "Authorization: token $(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" \
     -H "Accept: application/vnd.github.v3+json" \
     "${API_URL}")
   local CURL_RC=$?
@@ -2458,7 +2644,7 @@ function create_single_threaded_pr() {
 
   set +o pipefail
   local PR_RESPONSE=$(curl -s -X POST \
-    -H "Authorization: token ${GITHUB_PAT}" \
+    -H "Authorization: token $(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" \
     -H "Accept: application/vnd.github.v3+json" \
     -H "Content-Type: application/json" \
     -d "${PR_DATA}" \
@@ -2524,9 +2710,9 @@ function close_pr() {
   echo "Retry Delay: ${RETRY_DELAY} seconds" >&2
   echo "=================================================" >&2
 
-  if [[ -z "${GITHUB_PAT}" ]]; then
-    echo " Error: GITHUB_PAT environment variable is not set" >&2
-    echo "Please set GITHUB_PAT with a valid GitHub Personal Access Token" >&2
+  if [[ -z "$(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" ]]; then
+    echo " Error: no GitHub credentials, set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_PAT" >&2
+    echo "(a GitHub App needs to be installed on ${GITHUB_ORG}/${GITHUB_REPO})" >&2
     return 0
   fi
 
@@ -2545,7 +2731,7 @@ function close_pr() {
     # Close the PR
     set +o pipefail
     local CLOSE_RESPONSE=$(curl -s -X PATCH \
-      -H "Authorization: token ${GITHUB_PAT}" \
+      -H "Authorization: token $(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" \
       -H "Accept: application/vnd.github.v3+json" \
       -H "Content-Type: application/json" \
       -d "${CLOSE_DATA}" \
@@ -2635,9 +2821,9 @@ function delete_branch() {
   echo "Retry Delay: ${RETRY_DELAY} seconds" >&2
   echo "=================================================" >&2
 
-  if [[ -z "${GITHUB_PAT}" ]]; then
-    echo " Error: GITHUB_PAT environment variable is not set" >&2
-    echo "Please set GITHUB_PAT with a valid GitHub Personal Access Token" >&2
+  if [[ -z "$(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" ]]; then
+    echo " Error: no GitHub credentials, set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_PAT" >&2
+    echo "(a GitHub App needs to be installed on ${GITHUB_ORG}/${GITHUB_REPO})" >&2
     return 0
   fi
 
@@ -2659,7 +2845,7 @@ function delete_branch() {
     # Delete the branch
     set +o pipefail
     local DELETE_RESPONSE=$(curl -s -X DELETE \
-      -H "Authorization: token ${GITHUB_PAT}" \
+      -H "Authorization: token $(github_api_token "${GITHUB_HOST}" "${GITHUB_ORG}" "${GITHUB_REPO}")" \
       -H "Accept: application/vnd.github.v3+json" \
       "${BRANCH_API_URL}")
     local CURL_RC=$?
