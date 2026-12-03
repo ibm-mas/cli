@@ -134,9 +134,15 @@ class StorageClassMixin:
         if not onlyMissing or not self.getParam("storage_class_rwx"):
             self.params["storage_class_rwx"] = prompt(
                 HTML("<Yellow>ReadWriteMany (RWX) storage class</Yellow> "),
-                validator=validator,
+                # The 'none' answer the description above offers for clusters
+                # without a suitable class is exempt from the cluster lookup
+                # here (matching the non-interactive configStorageClasses
+                # check) and normalized so that check's exact match holds
+                validator=StorageClassValidator(allowNone=allowRwxNone),
                 validate_while_typing=False,
             )
+            if self.params["storage_class_rwx"].strip() == "none":
+                self.params["storage_class_rwx"] = "none"
         self.storageClassProvider = "custom"
 
     def configStorageClasses(

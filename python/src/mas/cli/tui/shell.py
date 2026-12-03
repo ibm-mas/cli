@@ -31,6 +31,7 @@ try:
 except ModuleNotFoundError as exc:
     raise ImportError("The Textual TUI requires textual to be installed. Install it with: pip install mas-cli[tui]") from exc
 
+from mas.cli.common.commandBuilder import parserFlagMap
 from mas.cli.tui.messages import ActionComplete, StepCompleted
 from mas.cli.tui.models import WorkflowDefinition, WorkflowStep
 from mas.cli.tui.screens import (
@@ -400,6 +401,37 @@ class TextualShell(App):
         self.exit(1)
 
 
+def _unsupportedTuiFlags(mas_app, commandArgParser, args) -> List[str]:
+    """
+    Command-line flags set to a non-default value that the guided workflow ignores.
+
+    The TUI path launches when the command's required parameter (the one thing the
+    wizard exists to choose) is absent, and only some flags are picked up by the
+    guided flow (e.g. ``--image-pull-policy``).  The rest are silently dropped:
+    the wizard chooses those values itself.  Rather than let the run proceed with
+    an ignored flag, the dispatch fails fast with the offending flag names.
+
+    Args:
+        mas_app: The command app instance.  Commands whose app defines
+            ``TUI_SUPPORTED_ARGS`` (the set of argparse dests the guided workflow
+            honors) opt into this check; without it every flag is allowed.
+        commandArgParser: The command's argument parser, for each dest's default.
+        args: The parsed command line.
+
+    Returns:
+        list[str]: The option spellings (e.g. ``--next-channel``) of the flags
+        that are set but not honored by the guided workflow.
+    """
+    supported = getattr(mas_app, "TUI_SUPPORTED_ARGS", None)
+    if supported is None:
+        return []
+
+    unsupportedDests = [dest for dest, value in vars(args).items() if dest not in supported and dest != "help" and value != commandArgParser.get_default(dest)]
+    # Resolve each dest to its primary option spelling for the error message
+    flagMap = parserFlagMap(commandArgParser)
+    return [flagMap[dest] for dest in unsupportedDests if dest in flagMap]
+
+
 def serveTuiMode(command: str, argv: List[str]) -> None:
     """Launch the Textual TUI for the given CLI command.
 
@@ -408,7 +440,8 @@ def serveTuiMode(command: str, argv: List[str]) -> None:
     Args:
         command (str): CLI command name, e.g. "update".
         argv (list[str]): Remaining command-line arguments. Optional flags are applied to the app before the workflow runs (see below); the guided flow then
-            carries them into the PipelineRun exactly as the non-interactive path's preamble would.
+            carries them into the PipelineRun exactly as the non-interactive path's preamble would.  Flags the guided workflow does not honor fail fast
+            here rather than being silently ignored (see ``_unsupportedTuiFlags``).
 
     Raises:
         ImportError: If textual is not installed.
@@ -435,8 +468,16 @@ def serveTuiMode(command: str, argv: List[str]) -> None:
     # a bare invocation. Only commands whose app implements applyCliArgs get the treatment; the dispatch never routes flags to a command that does not.
     if hasattr(mas_app, "applyCliArgs"):
         commandArgParser = getattr(importlib.import_module(f"mas.cli.{command}.argParser"), f"{command}ArgParser")
+        args = commandArgParser.parse_args(args=argv)
+        unsupportedFlags = _unsupportedTuiFlags(mas_app, commandArgParser, args)
+        if unsupportedFlags:
+            sys.exit(
+                f"Error: {', '.join(unsupportedFlags)} cannot be used in interactive mode (launched when the command's required parameter "
+                f"is not provided): the guided workflow does not apply {'it' if len(unsupportedFlags) == 1 else 'them'}. "
+                f"Either provide the required parameter to run non-interactively, or remove {'this flag' if len(unsupportedFlags) == 1 else 'these flags'}."
+            )
         try:
-            mas_app.applyCliArgs(commandArgParser.parse_args(args=argv))
+            mas_app.applyCliArgs(args)
         except RuntimeError as e:
             # fatalError under tuiMode raises RuntimeError; at bootstrap no screen exists yet to display it inline
             sys.exit(f"Error: {e}")

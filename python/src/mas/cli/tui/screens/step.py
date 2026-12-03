@@ -192,8 +192,13 @@ class StepScreen(Vertical):
             default = field.default() if callable(field.default) else field.default
             if default and default in options:
                 select.value = default
-        except Exception:
-            pass
+        except Exception as exc:
+            # A failure applying the loaded options (a widget lookup miss, a
+            # raising callable default) is the same failure as the loader
+            # itself raising: surface it inline rather than converting it
+            # into a successful load of an empty Select
+            self._on_dynamic_load_error(exc)
+            return
         self._dynamic_load_finished(error=None)
 
     def _on_dynamic_load_error(self, exc: Exception) -> None:
@@ -252,7 +257,15 @@ class StepScreen(Vertical):
             initial = default.lower() in ("true", "1", "yes") if default else False
             return Switch(value=initial, id=fid)
 
-        if field.type in ("select", "dynamic_select"):
+        if field.type == "dynamic_select":
+            # The options come from the loader after compose, so a default
+            # (callable or not) cannot apply yet -- evaluating a callable one
+            # here would read loader-cached state before the loader has run,
+            # which can only raise.  The Select starts empty and the default
+            # is applied by _on_dynamic_load_success once the options arrive.
+            return Select([], id=fid, value=Select.NULL, allow_blank=True)
+
+        if field.type == "select":
             raw = field.options() if callable(field.options) else (field.options or [])
             options = [(opt, opt) for opt in raw]
             # The default may be a callable so it can read state populated

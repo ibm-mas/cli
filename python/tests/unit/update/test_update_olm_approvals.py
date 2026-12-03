@@ -133,15 +133,20 @@ class TestUpdateOlmApprovalDetection:
     def test_detection_failure_is_non_fatal(self, mock_detect):
         """GIVEN the detection API call fails
         WHEN the update detects the approval mode
-        THEN the failure is swallowed and the mode stays unset
+        THEN the failure is non-fatal, the mode stays unset, and the summary
+            reports the failure (not a positive "no subscriptions" finding)
         """
         app = make_app()
 
         app.detectOLMApprovalMode()
 
         assert app.getParam("olm_approval_mode") == ""
-        assert app.olmApprovalStatus is None
-        assert "No subscriptions in scope" in app.olmApprovalSummary()
+        summary = app.olmApprovalSummary()
+        assert "could not be detected" in summary
+        assert "api down" in summary
+        assert "will fail at the first approval gate" in summary
+        # The failure must not be reported as a positive finding
+        assert "No subscriptions in scope" not in summary
 
     def test_summary_before_detection(self):
         """GIVEN detection has not run (e.g. a fresh TUI app)

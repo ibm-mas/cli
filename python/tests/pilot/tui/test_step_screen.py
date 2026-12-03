@@ -279,6 +279,40 @@ def test_dynamic_select_callable_default_and_context_refresh():
     assert result["context"] == "OpenShift Container Storage"
 
 
+def test_dynamic_select_failing_default_surfaces_the_error():
+    """Test that a failure applying loaded options surfaces inline.
+
+    GIVEN a step whose options_loader succeeds but whose callable default
+        raises while reading loader-cached state
+    WHEN the dynamic load completes
+    THEN the failure is shown in the status row (the same treatment as a
+        failing loader) instead of being swallowed into a successful load
+        of an empty Select: the spinner clears, Next re-enables, and the
+        user would have advanced a step whose options were never applied.
+    """
+
+    def _bad_default():
+        raise RuntimeError("cached state missing")
+
+    step = _make_dynamic_step(lambda params: ["sc-a", "sc-b"], default=_bad_default)
+    screen = StepScreen(_StubApp(), step, 1)
+
+    result = {}
+
+    async def drive(pilot, app):
+        await wait_for(lambda: "cached state missing" in str(app.query_one("#validator-error-dyn-step", Label).render()))
+        result["error"] = str(app.query_one("#validator-error-dyn-step", Label).render())
+        result["value"] = app.query_one("#field-storage_class", Select).value
+
+    run_screen_pilot(screen, drive)
+
+    assert "cached state missing" in result["error"]
+    # The options were set but the default never applied: the Select is
+    # unselected (Select.NULL is the no-selection sentinel), and the error --
+    # not a cleared status row -- is what the user sees
+    assert result["value"] == Select.NULL
+
+
 def test_dynamic_select_loader_failure_shows_inline_error():
     """Test that a failing options_loader surfaces its error inline.
 

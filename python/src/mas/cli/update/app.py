@@ -57,9 +57,35 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
     # Ordered registry of pre-update dependency checks (see update/dependencies.py)
     _DEPENDENCY_CHECKS = _DEPENDENCY_CHECKS_REGISTRY
 
+    # The argparse dests the guided workflow (TUI) actually honors; any other
+    # flag set on the TUI path fails fast in serveTuiMode rather than being
+    # silently ignored. The update wizard honors every flag except
+    # --no-confirm: it always confirms via its review screen.
+    TUI_SUPPORTED_ARGS = {
+        "mas_catalog_version",
+        "db2_namespace",
+        "db2_v12_upgrade",
+        "db2_license_file",
+        "mongodb_namespace",
+        "mongodb_v5_upgrade",
+        "mongodb_v6_upgrade",
+        "mongodb_v7_upgrade",
+        "mongodb_v8_upgrade",
+        "kafka_namespace",
+        "kafka_provider",
+        "artifactory_username",
+        "artifactory_token",
+        "dev_mode",
+        "cpd_product_version",
+        "skip_pre_check",
+        "slack_token",
+        "slack_channel",
+        "image_pull_policy",
+        "olm_approval_timeout",
+    }
+
     def __init__(self) -> None:
         """Initialise UpdateApp with safe defaults for all instance variables.
-
         All attributes read by the TUI execution path (which constructs
         ``UpdateApp()`` directly without calling ``update()``) are set here.
         The ``update()`` method overwrites these as needed.

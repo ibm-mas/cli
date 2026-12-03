@@ -121,6 +121,18 @@ class AiserviceTeanantIDValidator(Validator):
 
 
 class StorageClassValidator(Validator):
+    def __init__(self, allowNone: bool = False):
+        """
+        Validate that a StorageClass exists on the target cluster
+
+        Args:
+            allowNone (bool): When True, the literal answer ``none`` is
+                accepted for prompts that offer it as the "no suitable class"
+                answer (the install flavour's ReadWriteMany prompt) -- there
+                is no storage class actually named "none" to look up.
+        """
+        self.allowNone = allowNone
+
     def validate(self, document: Document) -> None:
         """
         Validate that a StorageClass exists on the target cluster
@@ -129,6 +141,9 @@ class StorageClassValidator(Validator):
 
         if not name or not name.strip():
             raise ValidationError(message="Please enter a storage class name", cursor_position=0)
+
+        if self.allowNone and name.strip() == "none":
+            return
 
         dynClient = dynamic.DynamicClient(api_client.ApiClient(configuration=config.load_kube_config()))
         if getStorageClass(dynClient, name) is None:

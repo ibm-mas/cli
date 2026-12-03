@@ -78,6 +78,24 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
     launch logic both paths call.
     """
 
+    # The argparse dests the guided workflow (TUI) actually honors; any other
+    # flag set on the TUI path fails fast in serveTuiMode rather than being
+    # silently ignored. The wizard chooses the instance and the target channel
+    # itself (so --next-channel is not honored), it always confirms via its
+    # review screen (--no-confirm), and the slack integration flags are only
+    # applied by the non-interactive preamble.
+    TUI_SUPPORTED_ARGS = {
+        "skip_pre_check",
+        "accept_license",
+        "dev_mode",
+        "storage_pipeline",
+        "storage_accessmode",
+        "storage_class_rwo",
+        "storage_class_rwx",
+        "image_pull_policy",
+        "olm_approval_timeout",
+    }
+
     def __init__(self) -> None:
         """Initialise UpgradeApp with safe defaults for all instance variables.
 

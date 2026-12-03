@@ -174,6 +174,30 @@ def renderCommand(prog: str, args: Sequence[CommandArg], app: AppLike, parser: A
     return "\n".join(lines) + "\n"
 
 
+def _runningTextualApp():
+    """
+    The running Textual app, or None when no TUI is active.
+
+    While a Textual app is running it replaces ``sys.stdout`` with a capture
+    proxy whose ``write`` never reaches the terminal, so the OSC 52 sequence
+    written by :func:`_copyOsc52` is silently discarded -- exactly in the
+    container / SSH environments the sequence exists for.  The app's own
+    ``copy_to_clipboard`` emits the sequence through its driver instead, which
+    does reach the terminal.
+    """
+    try:
+        from textual.app import active_app
+
+        app = active_app.get()
+        if app is not None and app.is_running:
+            return app
+    except Exception:
+        # Not inside a Textual app, textual not installed, or the app is not
+        # running: fall through to the direct clipboard mechanisms
+        pass
+    return None
+
+
 def clipboardAvailable() -> bool:
     """
     Whether a clipboard mechanism is usable in this environment.
@@ -191,6 +215,10 @@ def clipboardAvailable() -> bool:
         this platform.  On Linux that needs xclip/xsel and a display, so
         containers and headless machines report unavailable.
 
+    Inside a running Textual app copying is delegated to the app's own
+    clipboard support (see :func:`_runningTextualApp`), so it is available
+    there regardless of the mode.
+
     Availability is a hint, not a guarantee: on the default mode the probe
     can succeed while the actual copy later fails (e.g. xclip is installed
     but ``DISPLAY`` is not set), which is why :func:`copyToClipboard` keeps
@@ -199,6 +227,8 @@ def clipboardAvailable() -> bool:
     mode = os.environ.get("MAS_CLIPBOARD", "").strip().lower()
     if mode == "off":
         return False
+    if _runningTextualApp() is not None:
+        return True
     if mode == "osc52":
         return sys.stdout.isatty()
     try:
@@ -251,13 +281,20 @@ def copyToClipboard(text: str) -> bool:
     Returns True when the copy succeeded.  The mechanism is selected by the
     ``MAS_CLIPBOARD`` environment variable (see :func:`clipboardAvailable`):
     ``osc52`` writes the OSC 52 escape sequence for containers/SSH, ``off``
-    disables copying, and the default uses pyperclip.  Clipboard support is
+    disables copying, and the default uses pyperclip.  Inside a running
+    Textual app the copy is delegated to the app's ``copy_to_clipboard``
+    (see :func:`_runningTextualApp`): a direct stdout write would be captured
+    by the app's print proxy and never reach the terminal.  Clipboard support is
     optional: when pyperclip is not installed (or has no backend for this
     platform) this quietly returns False rather than disrupting the wizard.
     """
     mode = os.environ.get("MAS_CLIPBOARD", "").strip().lower()
     if mode == "off":
         return False
+    app = _runningTextualApp()
+    if app is not None:
+        app.copy_to_clipboard(text)
+        return True
     if mode == "osc52":
         return _copyOsc52(text)
     try:

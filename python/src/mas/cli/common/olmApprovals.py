@@ -112,8 +112,10 @@ class OlmApprovalDetectionMixin:
 
         Stores the full detection result in ``self.olmApprovalStatus`` (dict as
         returned by ``mas.devops.olm.getClusterApprovalMode``) for the review
-        summary. A detection failure is non-fatal: the mode is left unset and
-        the pipeline defaults (Automatic) apply.
+        summary. A detection failure is non-fatal but is not silent: it is
+        recorded in ``self.olmApprovalStatus`` under the ``error`` key so
+        ``olmApprovalSummary`` can distinguish it from an empty scope, and the
+        mode is left unset so the pipeline defaults (Automatic) apply.
 
         Args:
             namespacePrefix: Restrict detection to namespaces whose name starts
@@ -124,7 +126,7 @@ class OlmApprovalDetectionMixin:
             status = getClusterApprovalMode(self.dynamicClient, namespacePrefix=namespacePrefix)
         except Exception as e:  # noqa: BLE001 - detection is advisory, never blocks the command
             logger.warning(f"Failed to detect the OLM install plan approval mode: {e}")
-            self.olmApprovalStatus = None
+            self.olmApprovalStatus = {"error": str(e)}
             return
 
         self.olmApprovalStatus = status
@@ -146,9 +148,16 @@ class OlmApprovalDetectionMixin:
             A human-readable summary: the plain aggregate for Automatic /
             Manual scopes (with the wait behaviour called out under Manual),
             "Mixed (N Automatic, M Manual) — treating as Manual" for mixed
-            scopes, or a placeholder when detection found nothing in scope.
+            scopes, a placeholder when detection found nothing in scope, or
+            the detection failure with its pipeline consequence when the
+            detection itself raised (e.g. insufficient permissions).
         """
         status = getattr(self, "olmApprovalStatus", None)
+        if status is not None and status.get("error") is not None:
+            return (
+                f"Approval mode could not be detected ({status['error']}): the run will use Automatic, "
+                "and will fail at the first approval gate if the cluster uses Manual approval"
+            )
         if status is None or status.get("approvalMode") is None:
             return "No subscriptions in scope (default Automatic)"
 

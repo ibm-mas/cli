@@ -435,3 +435,65 @@ def test_offerCommandScript_reports_failed_copy(monkeypatch):
 
     commandBuilder.offerCommandScript(PromptApp(), "mas update --no-confirm", "default.sh")
     assert any("Clipboard is not available in this environment" in line for line in printed)
+
+
+class TestClipboardTextualDelegation:
+    """Tests for delegating clipboard work to a running Textual app.
+
+    While a Textual app is running it replaces sys.stdout with a print
+    capture proxy, so the OSC 52 sequence written by _copyOsc52 never
+    reaches the terminal.  copyToClipboard must detect the running app
+    (via textual's active_app context var) and delegate to its
+    copy_to_clipboard, which emits the sequence through the app's driver.
+    """
+
+    @pytest.fixture
+    def textualApp(self):
+        """A fake running Textual app installed as the active_app context var."""
+        from unittest.mock import MagicMock
+
+        from textual.app import active_app
+
+        app = MagicMock()
+        app.is_running = True
+        token = active_app.set(app)
+        yield app
+        active_app.reset(token)
+
+    def test_copy_delegates_to_the_running_app(self, textualApp, monkeypatch):
+        monkeypatch.delenv("MAS_CLIPBOARD", raising=False)
+        assert copyToClipboard("https://example.com/pipelinerun") is True
+        textualApp.copy_to_clipboard.assert_called_once_with("https://example.com/pipelinerun")
+
+    def test_clipboard_available_inside_the_running_app(self, textualApp, monkeypatch):
+        monkeypatch.delenv("MAS_CLIPBOARD", raising=False)
+        # Available even when pyperclip has no backend for the platform --
+        # the app's driver owns the copy
+        assert clipboardAvailable() is True
+
+    def test_mas_clipboard_off_disables_copy_even_in_the_app(self, textualApp, monkeypatch):
+        monkeypatch.setenv("MAS_CLIPBOARD", "off")
+        assert clipboardAvailable() is False
+        assert copyToClipboard("anything") is False
+        textualApp.copy_to_clipboard.assert_not_called()
+
+    def test_non_running_app_is_ignored(self, monkeypatch):
+        from unittest.mock import MagicMock
+
+        import pyperclip
+        from textual.app import active_app
+
+        def noBackend(text):
+            raise Exception("no clipboard backend")
+
+        monkeypatch.setattr(pyperclip, "copy", noBackend)
+        app = MagicMock()
+        app.is_running = False
+        token = active_app.set(app)
+        try:
+            monkeypatch.delenv("MAS_CLIPBOARD", raising=False)
+            # No running app and no pyperclip backend: the copy quietly fails
+            assert copyToClipboard("anything") is False
+            app.copy_to_clipboard.assert_not_called()
+        finally:
+            active_app.reset(token)

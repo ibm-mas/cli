@@ -117,6 +117,33 @@ def test_successful_launch_shows_and_copies_pipeline_url(monkeypatch):
     run_screen_pilot(screen, drive)
 
 
+def test_copy_url_delegates_to_the_textual_app_clipboard():
+    """Test that Copy URL reaches the running Textual app's clipboard.
+
+    GIVEN a stubbed app whose launchUpdate succeeds, with the real
+        clipboard helpers in place (no mocks, MAS_CLIPBOARD unset)
+    WHEN Copy URL is clicked
+    THEN the running Textual app's clipboard receives the URL.  A direct
+        stdout write would be swallowed by Textual's print capture proxy
+        while the app runs -- which is exactly what delegating to
+        copy_to_clipboard fixes.
+    """
+    import os
+
+    assert os.environ.get("MAS_CLIPBOARD", "") != "off"
+    screen, _ = _make_screen(_succeed)
+
+    async def drive(pilot, app):
+        await wait_for(lambda: app.query_one("#btn-copy-url", Button).display)
+        await click_button(pilot, "#btn-copy-url")
+        assert str(app.query_one("#btn-copy-url", Button).label) == "Copied!"
+        # Textual's copy_to_clipboard stores the text on the app before
+        # emitting the OSC 52 sequence through its driver
+        assert app._clipboard == "https://example.com/pipelinerun"
+
+    run_screen_pilot(screen, drive)
+
+
 def test_copy_buttons_hidden_without_clipboard(monkeypatch):
     """Test that the copy buttons stay hidden without a usable clipboard.
 
