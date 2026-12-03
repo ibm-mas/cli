@@ -137,5 +137,10 @@ params:
 ```
 
 !!! note
-    - Secrets created by `mas gitops-bootstrap` are named `ghe-pat-secret` for both authentication methods and are applied with `oc apply`, so running the task again replaces that Secret.
+    - `mas gitops-bootstrap` keeps exactly one ArgoCD repository Secret per repository URL in the ArgoCD cluster namespace, for both authentication methods:
+        - An existing repository Secret (label `argocd.argoproj.io/secret-type=repository`, type `git` or no type) for the same URL is reused under its existing name, even when that name is not `ghe-pat-secret`. URLs are compared ignoring scheme/host case, embedded credentials, a trailing `/` and a `.git` suffix. The repository path is also compared case-insensitively on GitHub hosts (`github.com`, `*.github.com`, `github.*` such as `github.ibm.com`, and the host of `github_enterprise_api_url`), and case-sensitively on other hosts.
+        - A new Secret is created only when none matches. It is named `ghe-pat-secret`, or `ghe-repo-<8 hex characters of the sha256 of the normalized URL>` when `ghe-pat-secret` already exists for a different repository. Another repository's connection is never overwritten.
+        - A reused Secret is replaced in one step: the keys managed by this command (`type`, `project`, `url`, `username`, `password`, `githubApp*`, `proxy`, `insecure`) are rewritten, so switching between a PAT and GitHub App authentication leaves no stale credentials. Other data, labels, annotations and metadata are preserved. Re-running the task is idempotent.
+        - If more than one Secret matches the repository URL, the task fails and lists only their names and the namespace. Nothing is changed and nothing is ever deleted; remove or consolidate the duplicates manually and run the task again.
+        - The `jq` command is required.
     - Only the key location is exposed to the step. The Task logs which authentication method is used, never the credentials.
