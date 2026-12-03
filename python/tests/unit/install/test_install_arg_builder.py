@@ -396,6 +396,33 @@ def test_round_trip_eventstreams():
     assert args.eventstreams_location == "us-south"
 
 
+def test_round_trip_confluent_kafka():
+    """GIVEN a Confluent Kafka scenario
+    WHEN the generated command is parsed
+    THEN the confluent flags round-trip with SCRAM-SHA-512 mechanism
+    """
+    app = make_app(
+        params={
+            "kafka_provider": "confluent",
+            "confluent_bootstrap_servers": "pkc-xxxx.us-east-1.aws.confluent.cloud:9092",
+            "confluent_api_key": "my-api-key",  # pragma: allowlist secret
+            "confluent_api_secret": "my-api-secret",  # pragma: allowlist secret
+            "confluent_sasl_mechanism": "SCRAM-SHA-512",
+            "confluent_cluster_name": "confluent-prod",
+            "confluent_ca_cert": "CERT-CONTENT",
+        }
+    )
+    script = app.buildCommand()
+    args, _, _, _ = parse_generated_command(script)
+
+    assert args.kafka_provider == "confluent"
+    assert args.confluent_bootstrap_servers == "pkc-xxxx.us-east-1.aws.confluent.cloud:9092"
+    assert args.confluent_api_key == "my-api-key"
+    assert args.confluent_sasl_mechanism == "SCRAM-SHA-512"
+    assert args.confluent_cluster_name == "confluent-prod"
+    assert args.confluent_ca_cert == "CERT-CONTENT"
+
+
 def test_spec_flags_resolve_in_parser():
     """GIVEN the declarative install command spec
     WHEN every entry is resolved against the real argument parser

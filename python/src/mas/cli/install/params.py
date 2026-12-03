@@ -142,6 +142,12 @@ optionalParams = [
     "eventstreams_resourcegroup",
     "eventstreams_name",
     "eventstreams_location",
+    "confluent_bootstrap_servers",
+    "confluent_api_key",
+    "confluent_api_secret",
+    "confluent_sasl_mechanism",
+    "confluent_cluster_name",
+    "confluent_ca_cert",
     # COS
     "cos_type",
     "cos_resourcegroup",

@@ -2292,11 +2292,15 @@ class InstallApp(
                 if value is not None:
                     self.setParam("kafka_user_name", value)
                     self.setParam("aws_kafka_user_name", value)
+                    if self.getParam("confluent_api_key") == "":
+                        self.setParam("confluent_api_key", value)
 
             elif key == "kafka_password":
                 if value is not None:
                     self.setParam("kafka_user_password", value)
                     self.setParam("aws_kafka_user_password", value)
+                    if self.getParam("confluent_api_secret") == "":
+                        self.setParam("confluent_api_secret", value)
 
             elif key == "non_prod":
                 if not value:

@@ -626,6 +626,15 @@ class InstallSummarizerMixin:
                 self.printParamSummary("Ingress CIDR", "aws_msk_ingress_cidr")
                 self.printParamSummary("Egress CIDR", "aws_msk_egress_cidr")
 
+            elif self.getParam("kafka_provider") == "confluent":
+                self.printParamSummary("Provider", "kafka_provider")
+                self.printParamSummary("Bootstrap Servers", "confluent_bootstrap_servers")
+                self.printParamSummary("API Key / Username", "confluent_api_key")
+                self.printParamSummary("SASL Mechanism", "confluent_sasl_mechanism")
+                self.printParamSummary("Cluster Name", "confluent_cluster_name")
+                if self.getParam("confluent_ca_cert") != "":
+                    self.printSummary("Custom CA Certificate", "Configured")
+
     def grafanaSummary(self) -> None:
         self.printH2("Grafana")
         if self.getParam("grafana_action") == "install":

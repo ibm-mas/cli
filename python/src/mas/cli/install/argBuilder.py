@@ -353,6 +353,13 @@ INSTALL_COMMAND_ARGS = [
     CommandArg(dest="eventstreams_resourcegroup", when=_kafka),
     CommandArg(dest="eventstreams_name", when=_kafka),
     CommandArg(dest="eventstreams_location", when=_kafka),
+    # Kafka - Confluent
+    CommandArg(dest="confluent_bootstrap_servers", when=_kafka),
+    CommandArg(dest="confluent_api_key", when=_kafka),
+    CommandArg(dest="confluent_api_secret", env_var="CONFLUENT_API_SECRET", when=_kafka),
+    CommandArg(dest="confluent_sasl_mechanism", when=_kafka),
+    CommandArg(dest="confluent_cluster_name", when=_kafka),
+    CommandArg(dest="confluent_ca_cert", when=_kafka),
     # COS
     # -----------------------------------------------------------------------------
     CommandArg(dest="cos_type"),

@@ -171,6 +171,27 @@
   type: string
   default: ""
 
+# Dependencies - Confluent (Kafka)
+# -----------------------------------------------------------------------------
+- name: confluent_bootstrap_servers
+  type: string
+  default: ""
+- name: confluent_api_key
+  type: string
+  default: ""
+- name: confluent_api_secret
+  type: string
+  default: ""
+- name: confluent_sasl_mechanism
+  type: string
+  default: "SCRAM-SHA-512"
+- name: confluent_cluster_name
+  type: string
+  default: "confluent"
+- name: confluent_ca_cert
+  type: string
+  default: ""
+
 # Dependencies - NVIDIA GPU
 # -----------------------------------------------------------------------------
 - name: gpu_namespace

@@ -88,7 +88,7 @@ class KafkaSettingsMixin:
 
             description.extend(
                 [
-                    "Supported Kafka providers: Strimzi, Red Hat AMQ Streams, IBM Cloud Event Streams and AWS MSK",
+                    "Supported Kafka providers: Strimzi, Red Hat AMQ Streams, IBM Cloud Event Streams, AWS MSK and Confluent Kafka",
                     "You may also choose to configure MAS to use an existing Kafka instance by providing a pre-existing configuration file",
                 ]
             )
@@ -106,9 +106,10 @@ class KafkaSettingsMixin:
                             "  2. Red Hat AMQ Streams (requires a separate license)",
                             "  3. IBM Cloud Event Streams (paid IBM Cloud service)",
                             "  4. AWS MSK (paid AWS service)",
+                            "  5. Confluent Kafka",
                         ]
                     )
-                    self.promptForListSelect("Select Kafka provider", ["strimzi", "redhat", "ibm", "aws"], "kafka_provider")
+                    self.promptForListSelect("Select Kafka provider", ["strimzi", "redhat", "ibm", "aws", "confluent"], "kafka_provider")
                 else:
                     self.setParam("kafka_provider", "strimzi")
 
@@ -170,6 +171,26 @@ class KafkaSettingsMixin:
                     self.promptForString("Availability Zone 3 CIDR", "aws_msk_cidr_az3")
                     self.promptForString("Ingress CIDR", "aws_msk_ingress_cidr")
                     self.promptForString("Egress CIDR", "aws_msk_egress_cidr")
+
+                elif self.getParam("kafka_provider") == "confluent":
+                    self.printDescription(
+                        [
+                            "",
+                            "Confluent Kafka:",
+                            "Provide the bootstrap broker server endpoints and API credentials for Confluent Kafka.",
+                            "Authentication uses SASL mechanism SCRAM-SHA-512.",
+                        ]
+                    )
+                    self.promptForString("Confluent Bootstrap Servers", "confluent_bootstrap_servers")
+                    self.promptForString("Confluent API Key / Username", "confluent_api_key")
+                    self.promptForString("Confluent API Secret / Password", "confluent_api_secret", isPassword=True)
+                    if self.showAdvancedOptions:
+                        self.promptForString("Confluent SASL Mechanism", "confluent_sasl_mechanism", default="SCRAM-SHA-512")
+                        self.promptForString("Confluent Cluster Name", "confluent_cluster_name", default="confluent")
+                        self.promptForString("Confluent CA Certificate (optional PEM content)", "confluent_ca_cert", default="")
+                    else:
+                        self.setParam("confluent_sasl_mechanism", "SCRAM-SHA-512")
+                        self.setParam("confluent_cluster_name", "confluent")
             else:
                 self.setParam("kafka_action_system", "byo")
                 self.selectLocalConfigDir()

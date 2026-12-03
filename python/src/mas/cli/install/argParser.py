@@ -18,7 +18,7 @@ from .facilities.agents import facilitiesAgents, facilitiesAgentsDeploymentModes
 # Constants for argument choices
 DNS_PROVIDERS = ["cloudflare", "cis", "route53"]
 STORAGE_ACCESS_MODES = ["ReadWriteMany", "ReadWriteOnce"]
-KAFKA_PROVIDERS = ["strimzi", "redhat", "ibm", "aws"]
+KAFKA_PROVIDERS = ["strimzi", "redhat", "ibm", "aws", "confluent"]
 DB2_TYPES = ["db2wh", "db2oltp"]
 TAINT_EFFECTS = ["NoSchedule", "PreferNoSchedule", "NoExecute"]
 UPGRADE_TYPES = ["regularUpgrade", "onlineUpgrade"]
@@ -1420,24 +1420,24 @@ eckArgGroup.add_argument("--eck-remote-es-password", required=False, help="")
 # -----------------------------------------------------------------------------
 kafkaCommonArgGroup = installArgParser.add_argument_group(
     "Kafka - Common",
-    "Common Kafka configuration options including provider selection (Strimzi, Red Hat AMQ Streams, IBM Event Streams, or AWS MSK) and authentication credentials.",
+    "Common Kafka configuration options including provider selection (Strimzi, Red Hat AMQ Streams, IBM Event Streams, AWS MSK, or Confluent Kafka) and authentication credentials.",
 )
 kafkaCommonArgGroup.add_argument(
     "--kafka-provider",
     required=False,
-    help="Kafka provider: redhat (Red Hat AMQ Streams), strimzi, ibm (IBM Event Streams), or aws (AWS MSK)",
+    help="Kafka provider: redhat (Red Hat AMQ Streams), strimzi, ibm (IBM Event Streams), aws (AWS MSK), or confluent (Confluent Kafka)",
     choices=KAFKA_PROVIDERS,
-    metavar="{strimzi,redhat,ibm,aws}",
+    metavar="{strimzi,redhat,ibm,aws,confluent}",
 )
 kafkaCommonArgGroup.add_argument(
     "--kafka-username",
     required=False,
-    help="Kafka instance username (applicable for redhat, strimzi, or aws providers)",
+    help="Kafka instance username or API Key (applicable for redhat, strimzi, aws, or confluent providers)",
 )
 kafkaCommonArgGroup.add_argument(
     "--kafka-password",
     required=False,
-    help="Kafka instance password (applicable for redhat, strimzi, or aws providers)",
+    help="Kafka instance password or API Secret (applicable for redhat, strimzi, aws, or confluent providers)",
 )
 
 # Kafka - Strimzi & AMQ Streams
@@ -1535,6 +1535,49 @@ eventstreamsArgGroup.add_argument(
     dest="eventstreams_location",
     required=False,
     help="Set IBM Event Streams instance location",
+)
+
+# Kafka - Confluent
+# -----------------------------------------------------------------------------
+confluentArgGroup = installArgParser.add_argument_group(
+    "Kafka - Confluent",
+    "Configuration options for Confluent Kafka including bootstrap servers, API credentials, SASL mechanism, and optional CA certificate.",
+)
+confluentArgGroup.add_argument(
+    "--confluent-bootstrap-servers",
+    dest="confluent_bootstrap_servers",
+    required=False,
+    help="Set the Confluent Kafka bootstrap server endpoints (e.g., pkc-xxxx.us-east-1.aws.confluent.cloud:9092)",
+)
+confluentArgGroup.add_argument(
+    "--confluent-api-key",
+    dest="confluent_api_key",
+    required=False,
+    help="Set the Confluent Kafka API Key",
+)
+confluentArgGroup.add_argument(
+    "--confluent-api-secret",
+    dest="confluent_api_secret",
+    required=False,
+    help="Set the Confluent Kafka API Secret",
+)
+confluentArgGroup.add_argument(
+    "--confluent-sasl-mechanism",
+    dest="confluent_sasl_mechanism",
+    required=False,
+    help="Set the SASL mechanism for Confluent Kafka (default: SCRAM-SHA-512)",
+)
+confluentArgGroup.add_argument(
+    "--confluent-cluster-name",
+    dest="confluent_cluster_name",
+    required=False,
+    help="Set the Confluent cluster name identifier",
+)
+confluentArgGroup.add_argument(
+    "--confluent-ca-cert",
+    dest="confluent_ca_cert",
+    required=False,
+    help="Set custom CA Certificate for Confluent Kafka in PEM format",
 )
 
 # COS

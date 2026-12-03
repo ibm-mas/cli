@@ -121,6 +121,27 @@ spec:
       description: API Key used to create Event Streams instance in IBM Cloud
       default: ""
 
+    # Dependencies - Confluent Kafka
+    # -----------------------------------------------------------------------------
+    - name: confluent_bootstrap_servers
+      type: string
+      default: ""
+    - name: confluent_api_key
+      type: string
+      default: ""
+    - name: confluent_api_secret
+      type: string
+      default: ""
+    - name: confluent_sasl_mechanism
+      type: string
+      default: "SCRAM-SHA-512"
+    - name: confluent_cluster_name
+      type: string
+      default: "confluent"
+    - name: confluent_ca_cert
+      type: string
+      default: ""
+
   stepTemplate:
     env:
       {{ lookup('template', task_src_dir ~ '/common/cli-env.yml.j2') | indent(6) }}
@@ -196,6 +217,20 @@ spec:
         value: $(params.eventstreams_create_manage_jms_topics)
       - name: IBMCLOUD_APIKEY
         value: $(params.ibmcloud_apikey)
+
+      # Optional - Confluent Kafka
+      - name: CONFLUENT_BOOTSTRAP_SERVERS
+        value: $(params.confluent_bootstrap_servers)
+      - name: CONFLUENT_API_KEY
+        value: $(params.confluent_api_key)
+      - name: CONFLUENT_API_SECRET
+        value: $(params.confluent_api_secret)
+      - name: CONFLUENT_SASL_MECHANISM
+        value: $(params.confluent_sasl_mechanism)
+      - name: CONFLUENT_CLUSTER_NAME
+        value: $(params.confluent_cluster_name)
+      - name: CONFLUENT_CA_CERT
+        value: $(params.confluent_ca_cert)
       - name: IBMCLOUD_RESOURCEGROUP
         value: $(params.ibmcloud_resourcegroup)
 
