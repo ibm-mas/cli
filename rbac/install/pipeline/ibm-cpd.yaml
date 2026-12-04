@@ -175,6 +175,7 @@ rules:
       - operators.coreos.com
     resources:
       - operatorgroups
+      - installplans
       - subscriptions
     verbs:
       - get
