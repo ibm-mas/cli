@@ -22,6 +22,35 @@ spec:
       type: string
     - name: github_pat
       type: string
+    # GitHub App authentication (used only when github_pat is empty)
+    - name: github_app_id
+      type: string
+      description: GitHub App ID. Used for ArgoCD repository authentication when github_pat is not set
+      default: ""
+    - name: github_app_installation_id
+      type: string
+      description: GitHub App Installation ID
+      default: ""
+    - name: github_enterprise_api_url
+      type: string
+      description: GitHub Enterprise API base URL, e.g. https://github.ibm.com/api/v3
+      default: ""
+    - name: github_proxy
+      type: string
+      description: Optional proxy URL used by ArgoCD to access the GitHub repository
+      default: ""
+    - name: github_ca_cert
+      type: string
+      description: Optional CA certificate PEM content (public certificate, not a secret) to trust for the GitHub host
+      default: ""
+    - name: github_skip_server_verification
+      type: string
+      description: Skip TLS server verification, "true" or "false"
+      default: "false"
+    - name: github_app_private_key_secret
+      type: string
+      description: Name of the Kubernetes Secret holding the GitHub App private key in the key private-key.pem. Never pass the key itself as a parameter
+      default: "github-app-private-key"
     - name: app_revision
       type: string
     - name: cli_version
@@ -65,6 +94,23 @@ spec:
         value: $(params.github_revision)
       - name: GITHUB_PAT
         value: $(params.github_pat)
+      - name: GITHUB_APP_ID
+        value: $(params.github_app_id)
+      - name: GITHUB_APP_INSTALLATION_ID
+        value: $(params.github_app_installation_id)
+      - name: GITHUB_ENTERPRISE_API_URL
+        value: $(params.github_enterprise_api_url)
+      - name: GITHUB_PROXY
+        value: $(params.github_proxy)
+      - name: GITHUB_CA_CERT
+        value: $(params.github_ca_cert)
+      - name: GITHUB_SKIP_SERVER_VERIFICATION
+        value: $(params.github_skip_server_verification)
+      # Only the location of the mounted private key file is exposed, never its contents
+      - name: GITHUB_APP_PRIVATE_KEY_PATH
+        value: /etc/github-app/private-key.pem
+      - name: GITHUB_APP_PRIVATE_KEY_SECRET
+        value: $(params.github_app_private_key_secret)
       - name: APP_REVISION
         value: $(params.app_revision)
       - name: CLI_VERSION
@@ -115,16 +161,49 @@ spec:
 
 
         echo "Start Bootstrap"
-        mas gitops-bootstrap \
-        --account-id $ACCOUNT_ID \
-        --sm-aws-secret-region $AVP_AWS_SECRET_REGION \
-        --sm-aws-secret-key $AVP_AWS_SECRET_KEY \
-        --sm-aws-access-key $AVP_AWS_ACCESS_KEY \
-        --github-url $GITHUB_URL \
-        --github-pat $GITHUB_PAT \
-        --github-revision $GITHUB_REVISION \
-        --app-revision $APP_REVISION \
-        --cli-version $CLI_VERSION
+        set -- \
+          --account-id "$ACCOUNT_ID" \
+          --sm-aws-secret-region "$AVP_AWS_SECRET_REGION" \
+          --sm-aws-secret-key "$AVP_AWS_SECRET_KEY" \
+          --sm-aws-access-key "$AVP_AWS_ACCESS_KEY" \
+          --github-url "$GITHUB_URL" \
+          --github-revision "$GITHUB_REVISION" \
+          --app-revision "$APP_REVISION" \
+          --cli-version "$CLI_VERSION"
+
+        # Authentication: a PAT takes precedence, GitHub App is used when no PAT is supplied
+        if [ -n "$GITHUB_PAT" ]; then
+          echo "GitHub authentication: Personal Access Token"
+          set -- "$@" --github-pat "$GITHUB_PAT"
+        else
+          echo "GitHub authentication: GitHub App"
+          if [ -n "$GITHUB_APP_ID" ]; then
+            set -- "$@" --github-app-id "$GITHUB_APP_ID"
+          fi
+          if [ -n "$GITHUB_APP_INSTALLATION_ID" ]; then
+            set -- "$@" --github-app-installation-id "$GITHUB_APP_INSTALLATION_ID"
+          fi
+          if [ -n "$GITHUB_ENTERPRISE_API_URL" ]; then
+            set -- "$@" --github-enterprise-api-url "$GITHUB_ENTERPRISE_API_URL"
+          fi
+          # The private key is read by the CLI from the mounted Secret file (GITHUB_APP_PRIVATE_KEY_PATH)
+          if [ -n "$GITHUB_APP_ID" ] && [ -n "$GITHUB_APP_INSTALLATION_ID" ] && [ ! -s "$GITHUB_APP_PRIVATE_KEY_PATH" ]; then
+            echo "GitHub App private key not found: create the Kubernetes Secret '$GITHUB_APP_PRIVATE_KEY_SECRET' with the key 'private-key.pem' in this namespace"
+            exit 1
+          fi
+        fi
+
+        if [ -n "$GITHUB_PROXY" ]; then
+          set -- "$@" --github-proxy "$GITHUB_PROXY"
+        fi
+        if [ -n "$GITHUB_CA_CERT" ]; then
+          set -- "$@" --github-ca-cert "$GITHUB_CA_CERT"
+        fi
+        if [ -n "$GITHUB_SKIP_SERVER_VERIFICATION" ]; then
+          set -- "$@" --github-skip-server-verification "$GITHUB_SKIP_SERVER_VERIFICATION"
+        fi
+
+        mas gitops-bootstrap "$@"
 
         exit $?
       command:
@@ -133,5 +212,19 @@ spec:
       name: gitops-bootstrap
       imagePullPolicy: IfNotPresent
       image: "quay.io/ibmmas/cli:latest"
+      volumeMounts:
+        - name: github-app-private-key
+          mountPath: /etc/github-app
+          readOnly: true
+  volumes:
+    # GitHub App private key. Optional so that PAT-only runs do not need the Secret.
+    - name: github-app-private-key
+      secret:
+        secretName: $(params.github_app_private_key_secret)
+        optional: true
+        defaultMode: 0400
+        items:
+          - key: private-key.pem
+            path: private-key.pem
   workspaces:
     - name: configs

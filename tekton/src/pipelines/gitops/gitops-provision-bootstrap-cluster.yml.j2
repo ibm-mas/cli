@@ -46,6 +46,39 @@ spec:
       type: string
     - name: github_url
       type: string
+
+    # 2. GitHub App authentication (only used when github_pat is empty)
+    # The private key is never a parameter: it is read from a Kubernetes Secret mounted by the gitops-bootstrap task
+    # -------------------------------------------------------------------------
+    - name: github_app_id
+      type: string
+      description: GitHub App ID. Used for ArgoCD repository authentication when github_pat is not set
+      default: ""
+    - name: github_app_installation_id
+      type: string
+      description: GitHub App Installation ID
+      default: ""
+    - name: github_enterprise_api_url
+      type: string
+      description: GitHub Enterprise API base URL, e.g. https://github.ibm.com/api/v3
+      default: ""
+    - name: github_proxy
+      type: string
+      description: Optional proxy URL used by ArgoCD to access the GitHub repository
+      default: ""
+    - name: github_ca_cert
+      type: string
+      description: Optional CA certificate PEM content (public certificate, not a secret) to trust for the GitHub host
+      default: ""
+    - name: github_skip_server_verification
+      type: string
+      description: Skip TLS server verification, "true" or "false"
+      default: "false"
+    - name: github_app_private_key_secret
+      type: string
+      description: Name of the Kubernetes Secret holding the GitHub App private key in the key private-key.pem
+      default: "github-app-private-key"
+
     - name: rosa_token
       type: string
     - name: account
@@ -155,6 +188,20 @@ spec:
           value: $(params.github_revision)
         - name: github_pat
           value: $(params.github_pat)
+        - name: github_app_id
+          value: $(params.github_app_id)
+        - name: github_app_installation_id
+          value: $(params.github_app_installation_id)
+        - name: github_enterprise_api_url
+          value: $(params.github_enterprise_api_url)
+        - name: github_proxy
+          value: $(params.github_proxy)
+        - name: github_ca_cert
+          value: $(params.github_ca_cert)
+        - name: github_skip_server_verification
+          value: $(params.github_skip_server_verification)
+        - name: github_app_private_key_secret
+          value: $(params.github_app_private_key_secret)
         - name: app_revision
           value: $(params.app_revision)
         - name: cli_version
