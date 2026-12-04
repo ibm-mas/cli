@@ -211,7 +211,12 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
         if any(c in targetCatalog for c in unsupportedCatalogs):
             return
 
-        for instance in listMasInstances(self.dynamicClient):
+        try:
+            masInstances = listMasInstances(self.dynamicClient)
+        except ResourceNotFoundError:
+            return
+
+        for instance in masInstances:
             instanceId = instance["metadata"]["name"]
             if not isVersionEqualOrAfter("9.2.0", self.getReconciledVersion(instance)):
                 continue
@@ -395,6 +400,27 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
         else:
             aiServiceDataScienceMigration = "Migrate from ODH to RHOAI"
         self.printSummary("AI Service Data Science Platform", aiServiceDataScienceMigration)
+        self.printSummary(
+            "AI Service Object Storage",
+            (
+                f"Migrate from MinIO to Ceph/ODF ({self.getParam('aiservice_s3_migration_instance_ids')})"
+                if self.getParam("aiservice_s3_migration_instance_ids") != ""
+                else "No action required"
+            ),
+        )
+
+        if self.getParam("aiservice_s3_migration_instance_ids") != "":
+            print()
+            self.printWarning(f"AI Service instances using MinIO will be migrated to Ceph (ODF): {self.getParam('aiservice_s3_migration_instance_ids')}")
+            self.printDescription(
+                [
+                    "MinIO is no longer supported for AI Service in this catalog, this migration is mandatory",
+                    "- MinIO is backed up, restored into Ceph, and the AI Service is reconfigured to use Ceph",
+                    "- Ceph (ODF) is installed first if it is not ready on the cluster",
+                    "- The AI Service will be unavailable while it restarts",
+                    "- MinIO is NOT removed, so you can fall back to it until you have verified the result",
+                ]
+            )
 
         if not self.noConfirm:
             print()
@@ -789,6 +815,45 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
         except (ResourceNotFoundError, NotFoundError):
             pass
         return DetectResult(ok=True, message="RHOAI v2 is not installed")
+
+    def detectMinioToCeph(self) -> DetectResult:
+        """Detect AI Service instances using in-cluster MinIO and schedule their migration to Ceph (ODF).
+
+        Only applies when the target catalog has ``aiservice_s3_provider_default: ceph``.
+        Catalogs that pre-date Ceph support omit the field entirely — those skip the check.
+        For Ceph-era catalogs the migration is mandatory: the instances are always
+        scheduled and there is nothing to confirm.  The warning is shown in the
+        review step (``reviewDependencyUpgrades``) rather than here, because this
+        runs inside a spinner.
+
+        Returns:
+            DetectResult: ok=True always (migration never blocks the update).
+        """
+        self.setParam("aiservice_s3_migration_instance_ids", "")
+
+        if self.chosenCatalog.get("aiservice_s3_provider_default") != "ceph":
+            logger.debug(
+                "Skipping MinIO → Ceph migration check: target catalog %s does not support Ceph",
+                self.getParam("mas_catalog_version"),
+            )
+            return DetectResult(ok=True, message="Catalog does not support Ceph — skipped")
+
+        try:
+            instances = listAiServiceInstances(self.dynamicClient)
+        except (ResourceNotFoundError, NotFoundError):
+            instances = []
+
+        onMinio = [
+            instance["metadata"]["name"]
+            for instance in instances
+            if "minio-service.minio.svc" in (instance.get("spec", {}).get("settings", {}).get("s3", {}).get("url") or "")
+        ]
+
+        if len(onMinio) == 0:
+            return DetectResult(ok=True, message="No AI Service instance is using MinIO")
+
+        self.setParam("aiservice_s3_migration_instance_ids", ",".join(onMinio))
+        return DetectResult(ok=True, message=f"Warning: AI Service instances will be migrated from MinIO to Ceph: {', '.join(onMinio)}")
 
     def detectMongoDb(self) -> DetectResult:
         """Detect MongoDB Community and set mongodb_namespace, mongodb_version, mongodb_replicas, and mongodb_action params.

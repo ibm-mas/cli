@@ -995,24 +995,29 @@ rhoaiArgGroup.add_argument(
 # -----------------------------------------------------------------------------
 aiServiceS3ArgGroup = installArgParser.add_argument_group(
     "S3 Storage",
-    "Configure S3-compatible object storage for AI Service including Minio installation or external S3 connection details (host, port, SSL, credentials, bucket, and region).",
+    "Configure S3-compatible object storage for AI Service including Ceph (ODF) or external S3 connection details (host, port, SSL, credentials, bucket, and region).",
+)
+aiServiceS3ArgGroup.add_argument(
+    "--install-ceph",
+    dest="install_ceph",
+    required=False,
+    help="Use Ceph (OpenShift Data Foundation) as the S3 provider for AI Service. ODF is installed if it is not already present",
+    action="store_const",
+    const="true",
 )
 aiServiceS3ArgGroup.add_argument(
     "--install-minio",
     dest="install_minio_aiservice",
     required=False,
-    help="Install Minio and configure it as the S3 provider for AI Service",
+    help="Install MinIO in-cluster as the S3 provider for AI Service (pre-ceph-era catalogs)",
     action="store_const",
     const="true",
 )
-
-# S3 - Minio
-# -----------------------------------------------------------------------------
 aiServiceS3ArgGroup.add_argument(
     "--minio-root-user",
     dest="minio_root_user",
     required=False,
-    help="Root user for minio",
+    help="Username for minio root user",
 )
 aiServiceS3ArgGroup.add_argument(
     "--minio-root-password",
