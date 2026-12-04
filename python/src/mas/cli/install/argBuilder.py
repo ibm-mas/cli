@@ -508,8 +508,6 @@ class installArgBuilderMixin:
                 command += f'  --llm-client-secret "$AISERVICE_LLM_CLIENT_SECRET"{newline}'
             if self.getParam("aiservice_llm_refresh_token") != "":
                 command += f'  --llm-refresh-token "$AISERVICE_LLM_REFRESH_TOKEN"{newline}'
-            if self.getParam("aiservice_llm_base_url") != "":
-                command += f"  --llm-base-url \"{self.getParam('aiservice_llm_base_url')}\"{newline}"
 
             if self.getParam("minio_root_user") != "":
                 command += f"  --install-minio {newline}"

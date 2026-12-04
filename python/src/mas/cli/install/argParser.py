@@ -1189,12 +1189,6 @@ aiServiceLlmArgGroup.add_argument(
     required=False,
     help="OAuth refresh token for the LLM provider",
 )
-aiServiceLlmArgGroup.add_argument(
-    "--llm-base-url",
-    dest="aiservice_llm_base_url",
-    required=False,
-    help="Base URL of the LLM provider API",
-)
 
 # AI Service Tenant
 # -----------------------------------------------------------------------------

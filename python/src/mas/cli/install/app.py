@@ -2091,7 +2091,6 @@ class InstallApp(
                 self.promptForString("LLM OAuth client ID", "aiservice_llm_client_id")
                 self.promptForString("LLM OAuth client secret", "aiservice_llm_client_secret", isPassword=True)
                 self.promptForString("LLM OAuth refresh token", "aiservice_llm_refresh_token", isPassword=True)
-                self.promptForString("LLM base URL", "aiservice_llm_base_url")
 
             self.printH1("RSL Integration")
             self.printDescription(

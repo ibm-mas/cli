@@ -243,7 +243,6 @@ optionalParams = [
     "aiservice_llm_client_id",
     "aiservice_llm_client_secret",
     "aiservice_llm_refresh_token",
-    "aiservice_llm_base_url",
     "aiservice_db_jdbc_url",
     "aiservice_db_username",
     "aiservice_db_password",

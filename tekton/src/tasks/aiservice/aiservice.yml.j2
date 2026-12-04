@@ -87,9 +87,6 @@ spec:
     - name: aiservice_llm_refresh_token
       type: string
       default: ""
-    - name: aiservice_llm_base_url
-      type: string
-      default: ""
 
     # AI Service storage
     - name: aiservice_s3_accesskey
@@ -249,8 +246,6 @@ spec:
         value: $(params.aiservice_llm_client_secret)
       - name: AISERVICE_LLM_REFRESH_TOKEN
         value: $(params.aiservice_llm_refresh_token)
-      - name: AISERVICE_LLM_BASE_URL
-        value: $(params.aiservice_llm_base_url)
 
       # Opendatahub storage details
       - name: AISERVICE_S3_ACCESSKEY
