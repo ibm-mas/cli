@@ -1,0 +1,361 @@
+# OPTIONAL: apply this file only when you run "mas update" with the Grafana v4 to v5 migration
+# (the CLI sets grafana_v5_upgrade when the Grafana Operator v4 CRD exists).  It is deliberately not listed in kustomization.yaml.
+#   oc apply -f grafana.yaml
+# The migration re-runs the Grafana install role for v5 (same rules as the install pipeline), converts every v4 dashboard
+# into a v5 dashboard, then uninstalls Grafana v4.
+# The "grafana" Role is for the v4 namespace; change "namespace: grafana" if your v4 operator is elsewhere.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:update-pipeline:grafana
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:update-pipeline:grafana
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:update-pipeline:grafana
+rules:
+  # Creation of RBAC for the Grafana v5 operator and the prometheus service account
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+      - clusterrolebindings
+      - roles
+      - rolebindings
+    verbs:
+      - get
+      - create
+      - patch
+
+  # We need all the same permissions that the grafana-operator ClusterRole needs, to be able to create that ClusterRole
+  # See: ibm/mas_devops/roles/grafana/templates/grafana/v5/grafana-rbac.yml.j2
+  - apiGroups:
+      - ""
+    resources:
+      - events
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - delete
+      - update
+      - patch
+  - apiGroups:
+      - integreatly.org
+    resources:
+      - grafanadashboards
+      - grafanadatasources
+      - grafanadatasources/status
+    verbs:
+      - get
+      - list
+      - create
+      - update
+      - delete
+      - deletecollection
+      - watch
+  - apiGroups:
+      - grafana.integreatly.org
+    resources:
+      - grafanadashboards
+      - grafanadatasources
+      - grafanadatasources/status
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+      - update
+      - delete
+      - deletecollection
+      - watch
+
+  # We need all the same permissions that the prometheus-role ClusterRole needs, to be able to create that ClusterRole
+  # See: ibm/mas_devops/roles/grafana/templates/grafana/v5/grafana-prometheus-serviceaccount.yml.j2
+  - apiGroups:
+      - monitoring.coreos.com
+    resources:
+      - prometheuses/api
+      - prometheus/api
+      - prometheuses
+      - prometheus
+    verbs:
+      - get
+      - create
+  - apiGroups:
+      - ""
+    resources:
+      - nodes/metrics
+    verbs:
+      - get
+  - nonResourceURLs:
+      - /metrics
+    verbs:
+      - get
+  - apiGroups:
+      - authentication.k8s.io
+    resources:
+      - tokenreviews
+    verbs:
+      - create
+  - apiGroups:
+      - authorization.k8s.io
+    resources:
+      - subjectaccessreviews
+    verbs:
+      - create
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - services
+      - endpoints
+      - pods
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - monitoring.coreos.com
+    resources:
+      - alertmanagers
+    verbs:
+      - get
+  - apiGroups:
+      - security.openshift.io
+    resources:
+      - securitycontextconstraints
+    resourceNames:
+      - nonroot-v2
+    verbs:
+      - use
+  - nonResourceURLs:
+      - /api/v2/alerts
+    verbs:
+      - create
+
+  # The v4 to v5 conversion reads every v4 GrafanaDashboard in all namespaces and creates a v5 dashboard next to it
+  # Why ClusterRole: dashboards can be in any namespace, MAS applications and MongoDB each keep their own
+  - apiGroups:
+      - integreatly.org
+    resources:
+      - grafanadashboards
+    verbs:
+      - list
+
+  # Removing Grafana v4 deletes its CRDs
+  - apiGroups:
+      - apiextensions.k8s.io
+    resources:
+      - customresourcedefinitions
+    verbs:
+      - delete
+    resourceNames:
+      - grafanas.integreatly.org
+      - grafanadashboards.integreatly.org
+      - grafanadatasources.integreatly.org
+      - grafanafolders.integreatly.org
+      - grafananotificationchannels.integreatly.org
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:grafana5
+  namespace: grafana5
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:grafana5
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:grafana5
+  namespace: grafana5
+rules:
+  # Grafana subscripton will be created in this namespace
+  # Detect presence of existing operator group before creating a new one
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+      - patch
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # Create the Grafana instance, and wait for it to be ready
+  - apiGroups:
+      - grafana.integreatly.org
+    resources:
+      - grafanas
+    verbs:
+      - get
+      - create
+      - patch
+
+  # Create the Grafana datasource
+  - apiGroups:
+      - grafana.integreatly.org
+    resources:
+      - grafanadatasources
+    verbs:
+      - patch
+
+  # Lookup & create the prometheus-serviceaccount
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+    verbs:
+      - get
+      - create
+      - patch
+
+  # Create the prometheus-serviceaccount token, then read it to configure the datasource
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - create
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:grafana
+  namespace: grafana
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:grafana
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:grafana
+  namespace: grafana
+rules:
+  # Storage settings are read from the existing v4 Grafana instance, then Grafana v4 is uninstalled
+  - apiGroups:
+      - integreatly.org
+    resources:
+      - grafanas
+      - grafanadatasources
+    verbs:
+      - get
+      - delete
+      - patch
+
+  # Uninstalling Grafana v4 removes its subscription, operator group and CSV, then the namespace
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+      - operatorgroups
+      - clusterserviceversions
+    verbs:
+      - get
+      - list
+      - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:openshift-monitoring
+  namespace: openshift-monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:openshift-monitoring
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:openshift-monitoring
+  namespace: openshift-monitoring
+rules:
+  # User workload monitoring will be enabled during the install of Grafana (enableUserWorkload)
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+      - create
+      - patch
+  # When setting up grafana we need to lookup the thanos-querier route
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:openshift-user-workload-monitoring
+  namespace: openshift-user-workload-monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:openshift-user-workload-monitoring
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:openshift-user-workload-monitoring
+  namespace: openshift-user-workload-monitoring
+rules:
+  # Used to obtain the user workload monitoring token (for grafana install)
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - list

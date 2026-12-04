@@ -1,0 +1,96 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:update-pipeline
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:update-pipeline
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+# "mas update" is cluster-wide, so this ClusterRole is not tied to a MAS instance ID.
+# Only rules needed by the tasks that run on every update are here (ocp-verify-all, ibm-catalogs).
+# Rules for a specific dependency (Db2, Kafka, MongoDB, ...) are in the optional files.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:update-pipeline
+rules:
+  # ocp_verify will lookup the clusterversion to determine health of the cluster, and obtain the cluster ingress cert from the proxy/ingress
+  # needed
+  - apiGroups:
+      - config.openshift.io
+    resources:
+      - clusterversions
+      - proxies
+      - ingresses
+    verbs:
+      - get
+
+  # ibm_catalogs will lookup available imagedigestmirrorsets to determine whether we are using a mirror
+  # needed
+  - apiGroups:
+      - config.openshift.io
+    resources:
+      - imagedigestmirrorsets
+    verbs:
+      - list
+
+  # Used to detect whether the cluster is disconnected (airgap)
+  # needed
+  - apiGroups:
+      - operator.openshift.io
+    resources:
+      - imagecontentsourcepolicies
+    verbs:
+      - get
+
+  # ocp_verify will query all installed catalogsources, and subscriptions
+  # The Db2 role also lists subscriptions in all namespaces to find where the Db2 operator is installed
+  # needed
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - catalogsources
+      - subscriptions
+    verbs:
+      - get
+      - list
+
+  # ocp_verify will query all deployments and statefulsets to check health of the cluster
+  # needed 
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+    verbs:
+      - get
+      - list
+
+  # The Db2 and Kafka roles look up their namespace first and do nothing when it does not exist
+  # Why ClusterRole: the namespace name is configurable, and a namespace that does not exist cannot hold a Role
+  # needed
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+
+  # The ocs role reads the OCS and ODF OperatorConditions in openshift-storage on every update, to find out whether
+  # the storage operator is installed.  It does this before it checks anything else, so it must also work on clusters
+  # without ODF.
+  # Why ClusterRole: openshift-storage does not exist on those clusters, and a namespace that does not exist cannot hold a Role
+  # needed
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - operatorconditions
+    verbs:
+      - get
+      - list

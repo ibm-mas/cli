@@ -1,0 +1,59 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:openshift-marketplace
+  namespace: openshift-marketplace
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:openshift-marketplace
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:openshift-marketplace
+  namespace: openshift-marketplace
+rules:
+  # ibm_catalogs will get, create and patch the IBM Maximo Operator Catalog source
+  # needed
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - catalogsources
+    verbs:
+      - get
+      - create
+      - patch
+
+  # Pipeline will query available packages (the Kafka role reads the package default channel)
+  - apiGroups:
+      - packages.operators.coreos.com
+    resources:
+      - packagemanifests
+    verbs:
+      - get
+
+  # Pipeline needs to create secrets for image pull credentials (development catalogs)
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - create
+      - patch
+
+  # Pipeline needs to create and patch service accounts for catalog sources (OCP 4.12+)
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+    verbs:
+      - get
+      - create
+      - patch

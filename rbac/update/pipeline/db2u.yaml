@@ -1,0 +1,96 @@
+# OPTIONAL: apply this file only when Db2 is installed.
+# It is deliberately not listed in kustomization.yaml.  A RoleBinding cannot be created in a namespace that does not exist.
+#   oc apply -f db2u.yaml
+#
+# The rules are a ClusterRole and contain no namespace.  The RoleBinding at the end is the only place the Db2
+# namespace appears, so access is limited to that one namespace.  The default namespace is "db2u".  If yours is
+# different (the namespace "mas update" detected, or --db2-namespace), apply the file like this:
+#   sed 's/namespace: db2u/namespace: <your-namespace>/' db2u.yaml | oc apply -f -
+---
+# Why ClusterRole: the Db2 namespace is configurable and not known in advance, the rules are only granted in the
+# namespace of the RoleBinding below
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:update-pipeline:db2u
+rules:
+  # Db2 operator subscription is upgraded to the target channel (apply_subscription), which also looks up and
+  # creates the operator group when the operator is moved into the Db2 namespace
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # After the upgrade the pipeline reads the OperatorCondition to confirm the new operator version
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - operatorconditions
+    verbs:
+      - get
+      - list
+
+  # The pipeline waits for the db2u-operator-manager deployment to be ready
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+
+  # Db2uCluster / Db2uInstance versions are patched, then the pipeline waits for them to be Ready.
+  # The v12 upgrade also applies the license and the STMTHEAP setting to the instance.
+  - apiGroups:
+      - db2u.databases.ibm.com
+    resources:
+      - db2uclusters
+      - db2uinstances
+    verbs:
+      - get
+      - list
+      - patch
+
+  # The pipeline reads the db2u-release configmap to find the latest engine version
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+
+  # The v11 to v12 upgrade checks STMTHEAP inside the Db2 pod (db2 get db config), see patch-stmtheap-instance.yml
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - create
+---
+# The only namespace-specific part of this file
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:db2u
+  namespace: db2u
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:update-pipeline:db2u
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines

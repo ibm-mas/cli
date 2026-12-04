@@ -1,0 +1,79 @@
+# OPTIONAL: apply this file only when OpenShift Data Foundation / OCS is installed (the openshift-storage namespace exists).
+# It is deliberately not listed in kustomization.yaml.  A Role can only be bound in a namespace that exists.
+# The read-only OperatorCondition lookup that the ocs task does on every update is in clusterrole.yaml, so clusters
+# without ODF work without this file.
+#   oc apply -f ocs.yaml
+# The openshift-local-storage Role is only needed if the Local Storage Operator is installed (OCS to ODF migration).
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:openshift-storage
+  namespace: openshift-storage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:openshift-storage
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:openshift-storage
+  namespace: openshift-storage
+rules:
+  # The ocs role patches the ODF subscription channel to match the OCP version, and the OCS to ODF migration
+  # creates the ODF subscription and operator group
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+      - operatorgroups
+      - installplans
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # The ocs role reads the StorageCluster and updates its version to match the OCP version
+  - apiGroups:
+      - ocs.openshift.io
+    resources:
+      - storageclusters
+    verbs:
+      - get
+      - list
+      - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:openshift-local-storage
+  namespace: openshift-local-storage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:openshift-local-storage
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:openshift-local-storage
+  namespace: openshift-local-storage
+rules:
+  # The OCS to ODF migration points the local-storage-operator subscription at the redhat-operators catalog
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - patch
