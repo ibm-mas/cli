@@ -8,6 +8,7 @@
 #
 # *****************************************************************************
 
+import json
 import logging
 from sys import argv
 
@@ -246,7 +247,18 @@ def main() -> None:
     except KeyboardInterrupt:
         return
     except ApiException as exception:
-        error_message = f"[{exception.status}:{exception.reason}] {exception.body if hasattr(exception, 'body') else str(exception)}"
+        # The API server response body is JSON with a "message" field holding the actual failure
+        # details (e.g. why a resource failed admission validation) -- surface that rather than the
+        # raw JSON, or the "None" carried by exceptions constructed without an HTTP response
+        detail = exception.body
+        if isinstance(detail, str) and detail:
+            try:
+                detail = json.loads(detail).get("message", detail)
+            except ValueError:
+                pass
+        if not detail:
+            detail = str(exception)
+        error_message = f"[{exception.status}:{exception.reason}] {detail}"
         if app:
             app.fatalError(message=error_message)
         else:
