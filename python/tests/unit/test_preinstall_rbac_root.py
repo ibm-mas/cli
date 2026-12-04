@@ -205,7 +205,7 @@ def test_every_apply_call_passes_rbac_root_dir():
     for sourceFile in SRC_DIR.rglob("*.py"):
         for node in ast.walk(ast.parse(sourceFile.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "applyPreInstallMASRBAC":
-                calls.append((sourceFile.name, {keyword.arg for keyword in node.keywords}))
+                calls.append((f"{sourceFile.relative_to(SRC_DIR)}:{node.lineno}", {keyword.arg for keyword in node.keywords}))
 
     assert len(calls) == 5
     for fileName, keywords in calls:
