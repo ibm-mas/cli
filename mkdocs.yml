@@ -23,6 +23,7 @@ nav:
       - "Uninstall": guides/uninstall.md
       - "Configure MCPI": commands/configure-mcpi.md
       - "OIDC Config Tool": commands/configtool-oidc.md
+      - "GitOps Bootstrap": commands/gitops-bootstrap.md
       - "AI Service Install": guides/aiservice-install.md
   - "Update and Upgrade":
       - "Update": guides/update.md
