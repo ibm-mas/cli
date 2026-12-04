@@ -409,14 +409,20 @@ class MustGatherApp(BaseApp):
         # SLS
         if "sls" in enabledCollectors:
             masInstanceIds = parsedArgs.mas_instance_ids.split(",") if parsedArgs.mas_instance_ids else None
-            sls.addSLSToCollectionPlan(
-                plan=plan,
-                dynClient=self.dynamicClient,
-                outputDir=outputDir,
-                noLogs=parsedArgs.no_logs,
-                ibmCRDs=self.ibmCRDsList,
-                masInstanceIds=masInstanceIds,
-            )
+            slsNamespaceFilter = parsedArgs.sls_namespaces.split(",") if isinstance(getattr(parsedArgs, "sls_namespaces", None), str) else None
+            try:
+                sls.addSLSToCollectionPlan(
+                    plan=plan,
+                    dynClient=self.dynamicClient,
+                    outputDir=outputDir,
+                    noLogs=parsedArgs.no_logs,
+                    ibmCRDs=self.ibmCRDsList,
+                    masInstanceIds=masInstanceIds,
+                    slsNamespaceFilter=slsNamespaceFilter,
+                )
+            except sls.SLSNotFoundError as e:
+                # SLS is skipped, but the other collectors still run (e.g. MAS with an external SLS)
+                logger.error(f"❌ SLS not collected: {e}")
         else:
             logger.debug("Skipping SLS collection (not in collectors list)")
 
