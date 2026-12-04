@@ -465,6 +465,7 @@ class InstallSummarizerMixin:
             if self.getParam("aiservice_llm_client_id") != "":
                 self.printH2("LLM Provider")
                 self.printParamSummary("Provider", "aiservice_llm_provider")
+                self.printParamSummary("API Format", "aiservice_llm_api_format")
                 self.printParamSummary("Model ID", "aiservice_llm_model_id")
                 self.printParamSummary("OAuth Client ID", "aiservice_llm_client_id")
 

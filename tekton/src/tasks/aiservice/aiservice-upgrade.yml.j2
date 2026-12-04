@@ -18,6 +18,26 @@ spec:
       type: string
       default: "False"
 
+    # LLM provider params (optional)
+    - name: aiservice_llm_provider
+      type: string
+      default: ""
+    - name: aiservice_llm_api_format
+      type: string
+      default: ""
+    - name: aiservice_llm_model_id
+      type: string
+      default: ""
+    - name: aiservice_llm_client_id
+      type: string
+      default: ""
+    - name: aiservice_llm_client_secret
+      type: string
+      default: ""
+    - name: aiservice_llm_refresh_token
+      type: string
+      default: ""
+
   stepTemplate:
     env:
       {{ lookup('template', task_src_dir ~ '/common/cli-env.yml.j2') | indent(6) }}
@@ -28,6 +48,20 @@ spec:
         value: $(params.aiservice_channel)
       - name: SKIP_COMPATIBILITY_CHECK
         value: $(params.skip_compatibility_check)
+
+      # LLM provider
+      - name: AISERVICE_LLM_PROVIDER
+        value: $(params.aiservice_llm_provider)
+      - name: AISERVICE_LLM_API_FORMAT
+        value: $(params.aiservice_llm_api_format)
+      - name: AISERVICE_LLM_MODEL_ID
+        value: $(params.aiservice_llm_model_id)
+      - name: AISERVICE_LLM_CLIENT_ID
+        value: $(params.aiservice_llm_client_id)
+      - name: AISERVICE_LLM_CLIENT_SECRET
+        value: $(params.aiservice_llm_client_secret)
+      - name: AISERVICE_LLM_REFRESH_TOKEN
+        value: $(params.aiservice_llm_refresh_token)
   steps:
     - name: aiservice-upgrade
       command:

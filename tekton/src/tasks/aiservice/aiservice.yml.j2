@@ -75,6 +75,9 @@ spec:
     - name: aiservice_llm_provider
       type: string
       default: ""
+    - name: aiservice_llm_api_format
+      type: string
+      default: ""
     - name: aiservice_llm_model_id
       type: string
       default: ""
@@ -238,6 +241,8 @@ spec:
       # LLM provider
       - name: AISERVICE_LLM_PROVIDER
         value: $(params.aiservice_llm_provider)
+      - name: AISERVICE_LLM_API_FORMAT
+        value: $(params.aiservice_llm_api_format)
       - name: AISERVICE_LLM_MODEL_ID
         value: $(params.aiservice_llm_model_id)
       - name: AISERVICE_LLM_CLIENT_ID

@@ -2117,7 +2117,8 @@ class InstallApp(
                 ]
             )
             if self.yesOrNo("Configure an additional LLM provider"):
-                self.promptForString("LLM provider (optional)", "aiservice_llm_provider")
+                self.promptForString("LLM provider, e.g. geap (optional)", "aiservice_llm_provider")
+                self.promptForString("LLM API format, e.g. openai (optional)", "aiservice_llm_api_format")
                 self.promptForString("LLM model ID (optional)", "aiservice_llm_model_id")
                 self.promptForString("LLM OAuth client ID", "aiservice_llm_client_id")
                 self.promptForString("LLM OAuth client secret", "aiservice_llm_client_secret", isPassword=True)

@@ -192,7 +192,15 @@ watsonxArgGroup.add_argument("--watsonxai-onprem", dest="aiservice_watsonxai_on_
 # -----------------------------------------------------------------------------
 llmArgGroup = aiServiceinstallArgParser.add_argument_group("LLM Provider")
 
-llmArgGroup.add_argument("--llm-provider", dest="aiservice_llm_provider", required=False, help="Name of the LLM provider (optional)")
+llmArgGroup.add_argument(
+    "--llm-provider", dest="aiservice_llm_provider", required=False, help="Name of the LLM provider, for example 'geap' or 'aws-bedrock-mantle' (optional)"
+)
+llmArgGroup.add_argument(
+    "--llm-api-format",
+    dest="aiservice_llm_api_format",
+    required=False,
+    help="API format the LLM provider speaks, for example 'openai' (optional, used together with --llm-provider)",
+)
 llmArgGroup.add_argument("--llm-model-id", dest="aiservice_llm_model_id", required=False, help="Model ID to use with the LLM provider (optional)")
 llmArgGroup.add_argument("--llm-client-id", dest="aiservice_llm_client_id", required=False, help="OAuth client ID for the LLM provider")
 llmArgGroup.add_argument("--llm-client-secret", dest="aiservice_llm_client_secret", required=False, help="OAuth client secret for the LLM provider")

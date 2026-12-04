@@ -1169,7 +1169,13 @@ aiServiceLlmArgGroup.add_argument(
     "--llm-provider",
     dest="aiservice_llm_provider",
     required=False,
-    help="Name of the LLM provider (optional)",
+    help="Name of the LLM provider, for example 'geap' or 'aws-bedrock-mantle' (optional)",
+)
+aiServiceLlmArgGroup.add_argument(
+    "--llm-api-format",
+    dest="aiservice_llm_api_format",
+    required=False,
+    help="API format the LLM provider speaks, for example 'openai' (optional, used together with --llm-provider)",
 )
 aiServiceLlmArgGroup.add_argument(
     "--llm-model-id",

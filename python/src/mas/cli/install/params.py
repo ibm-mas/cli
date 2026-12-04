@@ -239,6 +239,7 @@ optionalParams = [
     "aiservice_watsonxai_instance_id",
     "aiservice_watsonxai_verify",
     "aiservice_llm_provider",
+    "aiservice_llm_api_format",
     "aiservice_llm_model_id",
     "aiservice_llm_client_id",
     "aiservice_llm_client_secret",

@@ -672,7 +672,9 @@ def test_install_interactive_llm_provider(tmpdir):
                     return ""
                 if re.match(".*Configure an additional LLM provider.*", message):
                     return "y"
-                if re.match(".*LLM provider \\(optional\\).*", message):
+                if re.match(".*LLM provider, e.g. geap.*", message):
+                    return "geap"
+                if re.match(".*LLM API format.*", message):
                     return "openai"
                 if re.match(".*LLM model ID.*", message):
                     return "openai/gpt-oss-120b-maas"
@@ -700,6 +702,10 @@ def test_install_interactive_llm_provider(tmpdir):
                     return "n"
                 if re.match(".*Proceed with these settings.*", message):
                     return "y"
+                if re.match(".*Copy this command to your clipboard.*", message):
+                    return "n"
+                if re.match(".*Save this command as a script file.*", message):
+                    return "n"
                 if re.match(".*Wait for PVCs to bind.*", message):
                     return "n"
 
@@ -724,7 +730,8 @@ def test_install_interactive_llm_provider(tmpdir):
             app = AiServiceInstallApp()
             app.install(argv=[])
 
-            assert app.getParam("aiservice_llm_provider") == "openai"
+            assert app.getParam("aiservice_llm_provider") == "geap"
+            assert app.getParam("aiservice_llm_api_format") == "openai"
             assert app.getParam("aiservice_llm_model_id") == "openai/gpt-oss-120b-maas"
             assert app.getParam("aiservice_llm_client_id") == "testLlmClientId"
             assert app.getParam("aiservice_llm_client_secret") == "testLlmClientSecret"
@@ -1098,6 +1105,8 @@ def test_install_noninteractive_llm_provider(tmpdir):
                         "--watsonxai-project-id",
                         "test",
                         "--llm-provider",
+                        "geap",
+                        "--llm-api-format",
                         "openai",
                         "--llm-model-id",
                         "openai/gpt-oss-120b-maas",
@@ -1119,7 +1128,8 @@ def test_install_noninteractive_llm_provider(tmpdir):
                     ]
                 )
 
-                assert app.getParam("aiservice_llm_provider") == "openai"
+                assert app.getParam("aiservice_llm_provider") == "geap"
+                assert app.getParam("aiservice_llm_api_format") == "openai"
                 assert app.getParam("aiservice_llm_model_id") == "openai/gpt-oss-120b-maas"
                 assert app.getParam("aiservice_llm_client_id") == "testLlmClientId"
                 assert app.getParam("aiservice_llm_client_secret") == "testLlmClientSecret"
