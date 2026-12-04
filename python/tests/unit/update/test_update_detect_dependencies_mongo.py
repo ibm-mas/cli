@@ -252,3 +252,51 @@ def test_detectMongoDb_not_found_error_returns_not_installed():
 
     assert result.ok is True
     assert "not installed" in result.message
+
+
+def test_detectMongoDb_already_at_exact_version_sets_action_none():
+    """Test detectMongoDb sets mongodb_action to "none" when there is nothing to update.
+
+    An unset action is sent to the pipeline as an empty value, and the mongodb role treats
+    an empty value as "install", so it must always be set explicitly.
+
+    GIVEN one instance at v7.0.14 and catalog target v7.0.14 (no change)
+    WHEN detectMongoDb is called
+    THEN mongodb_action is "none".
+    """
+    stub = _makeStub(catalogMongoVersion="7.0.14")
+    _mockApi(stub, [_mongoItem("mongo-ns", "7.0.14")])
+
+    stub.detectMongoDb()
+
+    assert stub.getParam("mongodb_action") == "none"
+
+
+def test_detectMongoDb_patch_update_same_major_sets_action_none():
+    """Test detectMongoDb does not request an install for a patch update within the same major.
+
+    GIVEN one instance at v7.0.1 and catalog target v7.0.8 (same major)
+    WHEN detectMongoDb is called
+    THEN mongodb_action is "none".
+    """
+    stub = _makeStub(catalogMongoVersion="7.0.8")
+    _mockApi(stub, [_mongoItem("mongo-ns", "7.0.1")])
+
+    stub.detectMongoDb()
+
+    assert stub.getParam("mongodb_action") == "none"
+
+
+def test_detectMongoDb_not_installed_sets_action_none():
+    """Test detectMongoDb sets mongodb_action to "none" on the early return paths.
+
+    GIVEN the MongoDBCommunity CRD does not exist
+    WHEN detectMongoDb is called
+    THEN mongodb_action is "none".
+    """
+    stub = _makeStub()
+    _crdNotFound(stub)
+
+    stub.detectMongoDb()
+
+    assert stub.getParam("mongodb_action") == "none"

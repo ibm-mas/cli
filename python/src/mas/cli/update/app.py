@@ -842,6 +842,11 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin):
             DetectResult: Message describes the detected MongoDB state.  ok=False
                 only when a version downgrade would be required.
         """
+        # An update must never run the MongoDB install path unless it is a major version update.
+        # If this is left blank the pipeline sends an empty value, which the mongodb role treats as "install".
+        # Set it first so that it is also set when we return early below.
+        self.setParam("mongodb_action", "none")
+
         # TODO: Replace this with a lookup to just use whatever is already set up
         # because we should not be changing the scale of the mongodb cluster during
         # and update
