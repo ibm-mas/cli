@@ -398,6 +398,8 @@
     
       <cds-select-item value="#usage">Usage</cds-select-item>
     
+      <cds-select-item value="#olm-install-plan-approval_1">OLM Install Plan Approval</cds-select-item>
+    
       <cds-select-item value="#how-it-works">How It Works</cds-select-item>
     
     </cds-select>
@@ -3056,6 +3058,39 @@ docker run -e IBM_ENTITLEMENT_KEY -e SUPERUSER_PASSWORD -ti --rm -v ~:/mnt/home 
   </tbody>
 </table>
 
+<h3 id="olm-install-plan-approval">OLM Install Plan Approval<a class="headerlink" href="#olm-install-plan-approval" title="Permanent link">¶</a></h3>
+<p>Control whether OLM install plans await your approval during the install. This gates individual install plans inside the pipeline tasks and is independent of the approval checkpoint workflow above (which gates whole pipeline stages via ConfigMaps).</p>
+<table style="width: 100%; table-layout: fixed;">
+  <colgroup>
+    <col style="width: 25%;">
+    <col style="width: 15%;">
+    <col style="width: 15%;">
+    <col style="width: 45%;">
+  </colgroup>
+  <thead>
+    <tr>
+      <th>Option</th>
+      <th>Type</th>
+      <th>Default</th>
+      <th>Description</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>--olm-approval-mode</code></td>
+      <td><code>{Automatic, Manual}</code></td>
+      <td>-</td>
+      <td>OLM install plan approval mode: Manual pauses the install at every install plan awaiting your approval (approve with the oc command shown in the task logs or via the OpenShift Console). Automatic is the default, whether set explicitly or omitted, and fails fast when a subscription managed by the install is already Manual or install plans are pending. Can also be set via the OLM_APPROVAL_MODE environment variable. See https://ibm-mas.github.io/ansible-devops/olm-manual-approvals/</td>
+    </tr>
+    <tr>
+      <td><code>--olm-approval-timeout</code></td>
+      <td><code>int</code></td>
+      <td>-</td>
+      <td>Seconds to wait for each individual install plan approval under Manual mode (default 7200 = 2 hours). Can also be set via the OLM_APPROVAL_TIMEOUT environment variable</td>
+    </tr>
+  </tbody>
+</table>
+
 <h3 id="more">More<a class="headerlink" href="#more" title="Permanent link">¶</a></h3>
 <p>Additional options including advanced/simplified mode toggles, license acceptance, development mode, Artifactory credentials, PVC wait control, pre-check skip, confirmation prompts, image pull policy, and custom service account.</p>
 <table style="width: 100%; table-layout: fixed;">
@@ -3155,6 +3190,43 @@ docker run -e IBM_ENTITLEMENT_KEY -e SUPERUSER_PASSWORD -ti --rm -v ~:/mnt/home 
   </tbody>
 </table>
 
+<h2 id="olm-install-plan-approval_1">OLM Install Plan Approval<a class="headerlink" href="#olm-install-plan-approval_1" title="Permanent link">¶</a></h2>
+<p>By default the Operator Lifecycle Manager (OLM) applies every install plan automatically: as soon as an operator update is generated for a subscription, it is installed without any human involvement.  If your change process requires a human to review and approve each operator change before it is applied, install with <code>--olm-approval-mode Manual</code>:</p>
+<pre><code class="language-bash">mas install --olm-approval-mode Manual --olm-approval-timeout 7200 ...
+</code></pre>
+<p>Under Manual mode the install pauses at every install plan awaiting your approval: the task logs display what is pending, what it will change, and the <code>oc patch</code> command to grant approval (you can also approve via the OpenShift Console: <strong>Installed Operators</strong> → the operator → <strong>Subscription</strong> → <strong>Approval required</strong>).  The automation never approves on your behalf — it waits for the out-of-band approval, showing a status line with the approval deadline every five minutes, then resumes automatically once the approval is given.  Install plans are never silently skipped.</p>
+<p>The timeout (<code>--olm-approval-timeout</code>, in seconds) budgets <strong>each individual approval wait</strong>, not the whole install: a long installation with several sequential approval gates can take longer in total.  It is a timeout for the approval however the approval is issued — a human granting it under Manual mode, or OLM granting it itself under Automatic mode (where the budget covers OLM's approval plus the resulting rollout to the channel head).  The default is 7200 seconds (2 hours); when the timeout expires the waiting task fails with the approve commands repeated in the error message (under Manual) or the list of subscriptions that have not reached their channel head (under Automatic).</p>
+<h3 id="environment-variables">Environment Variables<a class="headerlink" href="#environment-variables" title="Permanent link">¶</a></h3>
+<p>The mode and timeout can also be provided via environment variables — useful when the approval policy is set once for all of your automation.  The command line flags take precedence when both are set:</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OLM_APPROVAL_MODE</code></td>
+<td><code>Automatic</code> or <code>Manual</code>; when unset the mode is chosen via the flag or wizard prompt</td>
+</tr>
+<tr>
+<td><code>OLM_APPROVAL_TIMEOUT</code></td>
+<td>Seconds to wait for each individual install plan approval, however it is issued (human under Manual, OLM under Automatic)</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="language-bash">export OLM_APPROVAL_MODE=Manual
+export OLM_APPROVAL_TIMEOUT=7200
+</code></pre>
+<p>In the interactive wizard the approval mode is prompted for (defaulting to <code>Automatic</code>, with the <code>OLM_APPROVAL_MODE</code> environment variable picked up as the default), and when <code>Manual</code> is selected the timeout is prompted for as well.</p>
+<h3 id="the-default-automatic-fails-fast">The default (Automatic) fails fast<a class="headerlink" href="#the-default-automatic-fails-fast" title="Permanent link">¶</a></h3>
+<p><code>--olm-approval-mode Automatic</code> and omitting the flag are the same thing: install plans are applied without pausing.  Because an install plan waiting for approval in an Automatic context used to hang the operator readiness waits, the install now <strong>fails fast</strong> when a subscription it manages is already set to <code>Manual</code> or install plans are pending — with an error naming the subscription and the <code>OLM_APPROVAL_MODE=Manual</code> remedy, rather than a hang.  If you are installing against a cluster that already uses manual approvals, install with <code>--olm-approval-mode Manual</code>.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>OLM approval mode gates <strong>individual install plans inside the pipeline tasks</strong>.  It is independent of the <code>--approval-core</code> / <code>--approval-{application}</code> checkpoint workflow, which gates whole pipeline stages between ConfigMaps — the two mechanisms can be used together.</p>
+</div>
+<p>For the full details of how the collection implements the approval waits (including the behavior of mixed-approval namespaces that OLM's auto-created dependency subscriptions can produce), see the <a href="https://ibm-mas.github.io/ansible-devops/olm-manual-approvals/">ansible-devops OLM manual approvals documentation</a>.</p>
 <h2 id="how-it-works">How It Works<a class="headerlink" href="#how-it-works" title="Permanent link">¶</a></h2>
 <p>The engine that performs all tasks is written in Ansible, you can directly use the same automation outside of this CLI if you wish.  The code is open source and available in <a href="https://github.com/ibm-mas/ansible-devops">ibm-mas/ansible-devops</a>, the collection is also available to install directly from <a href="https://galaxy.ansible.com/ibm/mas_devops">Ansible Galaxy</a>, the install supports the following actions:</p>
 <ul>
@@ -3453,8 +3525,30 @@ docker run -e IBM_ENTITLEMENT_KEY -e SUPERUSER_PASSWORD -ti --rm -v ~:/mnt/home 
                         </a>
                       </li>
                       <li class="md-toc__item">
+                        <a href="#olm-install-plan-approval" class="md-toc__link" data-md-level="2">
+                          OLM Install Plan Approval
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
                         <a href="#more" class="md-toc__link" data-md-level="2">
                           More
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#olm-install-plan-approval_1" class="md-toc__link" data-md-level="1">
+                  OLM Install Plan Approval
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#environment-variables" class="md-toc__link" data-md-level="2">
+                          Environment Variables
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#the-default-automatic-fails-fast" class="md-toc__link" data-md-level="2">
+                          The default (Automatic) fails fast
                         </a>
                       </li>
                   </ul>

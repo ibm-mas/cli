@@ -390,7 +390,15 @@
     
       <cds-select-item value="#overview">Overview</cds-select-item>
     
+      <cds-select-item value="#preparation">Preparation</cds-select-item>
+    
+      <cds-select-item value="#cluster-configuration">Cluster Configuration</cds-select-item>
+    
       <cds-select-item value="#provisioning-modes">Provisioning Modes</cds-select-item>
+    
+      <cds-select-item value="#command-reference">Command Reference</cds-select-item>
+    
+      <cds-select-item value="#post-provisioning-steps">Post-Provisioning Steps</cds-select-item>
     
     </cds-select>
   </cds-breadcrumb-item>
@@ -402,26 +410,151 @@
             
             <h1 id="provision-openshift-on-aws">Provision OpenShift on AWS<a class="headerlink" href="#provision-openshift-on-aws" title="Permanent link">¶</a></h1>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">¶</a></h2>
-<p>The MAS CLI provides automated provisioning of OpenShift clusters on AWS using Installer Provisioned Infrastructure (IPI).</p>
+<p>The MAS CLI provides automated provisioning of self-managed Red Hat OpenShift Container Platform clusters on Amazon Web Services (AWS) using Installer Provisioned Infrastructure (IPI).</p>
+<p>With IPI, the installer automates all infrastructure provisioning in your AWS account, including VPC creation, subnets, route tables, internet gateways, load balancers, security groups, and EC2 instances for both control plane and worker nodes.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>This guide covers self-managed OpenShift on AWS using IPI. For Red Hat OpenShift Service on AWS (ROSA), see <a href="../provision-rosa/">provision-rosa</a>.</p>
+</div>
+<h2 id="preparation">Preparation<a class="headerlink" href="#preparation" title="Permanent link">¶</a></h2>
+<h3 id="aws-account-and-iam-credentials">AWS Account and IAM Credentials<a class="headerlink" href="#aws-account-and-iam-credentials" title="Permanent link">¶</a></h3>
+<p>You must have an active AWS account with programmatic access. An IAM user or role with permissions to create networking, compute, storage, and IAM resources is required.</p>
+<ul>
+<li><strong>AWS Access Key ID</strong> (<code>AWS_ACCESS_KEY_ID</code>)</li>
+<li><strong>AWS Secret Access Key</strong> (<code>AWS_SECRET_ACCESS_KEY</code>)</li>
+</ul>
+<p>Ensure the IAM user has the extensive permissions required by OpenShift IPI on AWS, including VPC, EC2, ELB, Route 53, and IAM management.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Treat your AWS credentials as passwords. Never commit them to source control or share them publicly.</p>
+</div>
+<h3 id="red-hat-pull-secret">Red Hat Pull Secret<a class="headerlink" href="#red-hat-pull-secret" title="Permanent link">¶</a></h3>
+<p>An OpenShift pull secret from Red Hat is required to authenticate against Red Hat container registries during installation:</p>
+<ol>
+<li>Log in to <a href="https://console.redhat.com/openshift/install/pull-secret">Red Hat Hybrid Cloud Console</a></li>
+<li>Download or copy the pull secret to a local JSON file (e.g. <code>~/.pull-secret.json</code>)</li>
+</ol>
+<h3 id="route-53-base-domain">Route 53 Base Domain<a class="headerlink" href="#route-53-base-domain" title="Permanent link">¶</a></h3>
+<p>OpenShift IPI requires a configured public Route 53 hosted zone:</p>
+<ul>
+<li><strong>Base Domain</strong> (<code>IPI_BASE_DOMAIN</code>) - The public domain name configured in Route 53 (e.g., <code>example.com</code>, <code>buyermas4aws.com</code>)</li>
+<li>The installer will automatically manage the required DNS records under <code>&lt;cluster-name&gt;.&lt;base-domain&gt;</code></li>
+</ul>
+<h3 id="openshift-version-selection">OpenShift Version Selection<a class="headerlink" href="#openshift-version-selection" title="Permanent link">¶</a></h3>
+<p>Specify the OpenShift version to install (e.g., <code>latest-4.22</code>, <code>latest-4.16</code>). Refer to the <a href="https://www.ibm.com/docs/en/mas-cd/continuous-delivery">MAS system requirements</a> for version compatibility.</p>
+<h2 id="cluster-configuration">Cluster Configuration<a class="headerlink" href="#cluster-configuration" title="Permanent link">¶</a></h2>
+<h3 id="standard-topology-high-availability">Standard Topology (High Availability)<a class="headerlink" href="#standard-topology-high-availability" title="Permanent link">¶</a></h3>
+<p>By default, the IPI installer provisions a highly available cluster with:</p>
+<ul>
+<li><strong>3 Control Plane (Master) Nodes</strong> - Replicas for control plane high availability</li>
+<li><strong>3 Compute (Worker) Nodes</strong> - Recommended for high availability of MAS workloads</li>
+</ul>
+<h3 id="single-node-openshift-sno">Single Node OpenShift (SNO)<a class="headerlink" href="#single-node-openshift-sno" title="Permanent link">¶</a></h3>
+<p>For development, evaluation, or lightweight edge scenarios, you can enable Single Node OpenShift (<code>-s true</code> / <code>SNO_MODE=true</code>):</p>
+<ul>
+<li><strong>1 Control Plane Node</strong> (combined control plane and worker)</li>
+<li><strong>0 Dedicated Compute Nodes</strong></li>
+<li><strong>250 GB Root Volume</strong> allocated for the single node</li>
+</ul>
+<h3 id="storage">Storage<a class="headerlink" href="#storage" title="Permanent link">¶</a></h3>
+<p>The provisioner does not configure any additional storage beyond the storage classes that OpenShift creates by default on AWS. Use <code>oc get storageclass</code> after provisioning to see what is available. Some MAS applications require ReadWriteMany (RWX) storage, which you must configure separately after provisioning.</p>
 <h2 id="provisioning-modes">Provisioning Modes<a class="headerlink" href="#provisioning-modes" title="Permanent link">¶</a></h2>
 <h3 id="interactive-mode">Interactive Mode<a class="headerlink" href="#interactive-mode" title="Permanent link">¶</a></h3>
 <p>Interactive mode guides you through the provisioning process with prompts for all configuration options.</p>
-<pre><code class="language-bash">docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-aws
+<pre><code class="language-bash">docker run -ti --rm --pull always \
+  -v ~/.pull-secret.json:/tmp/pull-secret.json:ro \
+  quay.io/ibmmas/cli mas provision-aws
 </code></pre>
 <p>The interactive session will:</p>
 <ol>
-<li>Verify AWS credentials</li>
-<li>Request cluster configuration details</li>
-<li>Configure instance specifications</li>
-<li>Set up networking options</li>
+<li>Prompt for AWS Access Key ID and Secret Access Key</li>
+<li>Request Red Hat Pull Secret file path</li>
+<li>Request cluster name, AWS region, and base domain</li>
+<li>Prompt whether to configure Single Node OpenShift (SNO)</li>
+<li>Select the OpenShift version from a menu (4.16 to 4.22, default 4.22) or enter a version directly</li>
 <li>Display a summary and request confirmation</li>
 </ol>
+<p>When using the volume mount shown above, enter <code>/tmp/pull-secret.json</code> as the pull secret file path.</p>
 <h3 id="non-interactive-mode">Non-Interactive Mode<a class="headerlink" href="#non-interactive-mode" title="Permanent link">¶</a></h3>
-<p>Non-interactive mode is ideal for automation and scripting. All required parameters must be provided via command-line arguments or environment variables.</p>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Detailed non-interactive parameters are available via <code>mas provision-aws --help</code></p>
-</div>
+<p>Non-interactive mode is ideal for automation and CI/CD pipelines. All required parameters must be provided via command-line arguments or environment variables.</p>
+<pre><code class="language-bash">export AWS_ACCESS_KEY_ID=your-access-key-id
+export AWS_SECRET_ACCESS_KEY=your-secret-access-key #pragma: allowlist secret
+export IPI_PULL_SECRET_FILE=/tmp/pull-secret.json
+export IPI_REGION=us-east-1
+export IPI_BASE_DOMAIN=example.com
+export CLUSTER_NAME=mas-aws-cluster
+export OCP_VERSION=latest-4.22
+
+docker run -ti --rm --pull always \
+  -v ~/.pull-secret.json:/tmp/pull-secret.json:ro \
+  quay.io/ibmmas/cli mas provision-aws \
+  -a $AWS_ACCESS_KEY_ID \
+  -k $AWS_SECRET_ACCESS_KEY \
+  -c $CLUSTER_NAME \
+  -v $OCP_VERSION \
+  -r $IPI_REGION \
+  -d $IPI_BASE_DOMAIN \
+  -f $IPI_PULL_SECRET_FILE \
+  --no-confirm
+</code></pre>
+<p>For Single Node OpenShift (SNO), add <code>-s true</code>:</p>
+<pre><code class="language-bash">docker run -ti --rm --pull always \
+  -v ~/.pull-secret.json:/tmp/pull-secret.json:ro \
+  quay.io/ibmmas/cli mas provision-aws \
+  -a $AWS_ACCESS_KEY_ID \
+  -k $AWS_SECRET_ACCESS_KEY \
+  -c mas-aws-sno \
+  -v latest-4.22 \
+  -r us-east-1 \
+  -d example.com \
+  -f /tmp/pull-secret.json \
+  -s true \
+  --no-confirm
+</code></pre>
+<h2 id="command-reference">Command Reference<a class="headerlink" href="#command-reference" title="Permanent link">¶</a></h2>
+<h3 id="aws-credentials">AWS Credentials<a class="headerlink" href="#aws-credentials" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>-a, --accesskeyid AWS_ACCESS_KEY_ID</code> - AWS Access Key ID (required)</li>
+<li><code>-k, --secretkey AWS_SECRET_ACCESS_KEY</code> - AWS Secret Access Key (required)</li>
+</ul>
+<h3 id="cluster-configuration_1">Cluster Configuration<a class="headerlink" href="#cluster-configuration_1" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>-c, --cluster-name CLUSTER_NAME</code> - Name of the cluster to be provisioned (required)</li>
+<li><code>-v, --ocp-version OCP_VERSION</code> - OpenShift version to install, e.g., <code>latest-4.22</code>, <code>latest-4.16</code> (required)</li>
+</ul>
+<h3 id="ipi-configuration">IPI Configuration<a class="headerlink" href="#ipi-configuration" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>-r, --region-name IPI_REGION</code> - AWS region for the cluster, e.g., <code>us-east-1</code>, <code>us-east-2</code> (required)</li>
+<li><code>-d, --domain-name IPI_BASE_DOMAIN</code> - Route 53 base domain, e.g., <code>example.com</code> (required)</li>
+<li><code>-f, --secret-file IPI_PULL_SECRET_FILE</code> - Path to the Red Hat pull secret file (required)</li>
+</ul>
+<h3 id="single-node-openshift">Single Node OpenShift<a class="headerlink" href="#single-node-openshift" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>-s, --single-node SNO_MODE</code> - Enable single-node OpenShift mode (<code>true</code> or <code>false</code>, default: <code>false</code>)</li>
+</ul>
+<h3 id="other-options">Other Options<a class="headerlink" href="#other-options" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>--no-confirm</code> - Provision the cluster without prompting for confirmation</li>
+<li><code>-h, --help</code> - Display help message</li>
+</ul>
+<h2 id="post-provisioning-steps">Post-Provisioning Steps<a class="headerlink" href="#post-provisioning-steps" title="Permanent link">¶</a></h2>
+<h3 id="accessing-your-cluster">Accessing Your Cluster<a class="headerlink" href="#accessing-your-cluster" title="Permanent link">¶</a></h3>
+<p>When provisioning completes, the CLI connects to the new cluster and prints the OpenShift web console URL. You can retrieve it again with:</p>
+<pre><code class="language-bash"># Retrieve console route
+oc -n openshift-console get route console -o=jsonpath='{.spec.host}'
+</code></pre>
+<h3 id="verifying-cluster-health">Verifying Cluster Health<a class="headerlink" href="#verifying-cluster-health" title="Permanent link">¶</a></h3>
+<p>Check that all nodes are ready:</p>
+<pre><code class="language-bash">oc get nodes
+</code></pre>
+<p>Verify default storage classes are available:</p>
+<pre><code class="language-bash">oc get storageclass
+</code></pre>
+<h3 id="next-steps">Next Steps<a class="headerlink" href="#next-steps" title="Permanent link">¶</a></h3>
+<p>With your AWS OpenShift cluster provisioned, you can proceed to:</p>
+<ul>
+<li><a href="../install/">Install MAS</a></li>
+</ul>
             
           </div>
 
@@ -469,6 +602,55 @@
                 </a>
               </li>
               <li class="md-toc__item">
+                <a href="#preparation" class="md-toc__link" data-md-level="1">
+                  Preparation
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#aws-account-and-iam-credentials" class="md-toc__link" data-md-level="2">
+                          AWS Account and IAM Credentials
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#red-hat-pull-secret" class="md-toc__link" data-md-level="2">
+                          Red Hat Pull Secret
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#route-53-base-domain" class="md-toc__link" data-md-level="2">
+                          Route 53 Base Domain
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#openshift-version-selection" class="md-toc__link" data-md-level="2">
+                          OpenShift Version Selection
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#cluster-configuration" class="md-toc__link" data-md-level="1">
+                  Cluster Configuration
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#standard-topology-high-availability" class="md-toc__link" data-md-level="2">
+                          Standard Topology (High Availability)
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#single-node-openshift-sno" class="md-toc__link" data-md-level="2">
+                          Single Node OpenShift (SNO)
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#storage" class="md-toc__link" data-md-level="2">
+                          Storage
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
                 <a href="#provisioning-modes" class="md-toc__link" data-md-level="1">
                   Provisioning Modes
                 </a>
@@ -481,6 +663,60 @@
                       <li class="md-toc__item">
                         <a href="#non-interactive-mode" class="md-toc__link" data-md-level="2">
                           Non-Interactive Mode
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#command-reference" class="md-toc__link" data-md-level="1">
+                  Command Reference
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#aws-credentials" class="md-toc__link" data-md-level="2">
+                          AWS Credentials
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#cluster-configuration_1" class="md-toc__link" data-md-level="2">
+                          Cluster Configuration
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#ipi-configuration" class="md-toc__link" data-md-level="2">
+                          IPI Configuration
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#single-node-openshift" class="md-toc__link" data-md-level="2">
+                          Single Node OpenShift
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#other-options" class="md-toc__link" data-md-level="2">
+                          Other Options
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#post-provisioning-steps" class="md-toc__link" data-md-level="1">
+                  Post-Provisioning Steps
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#accessing-your-cluster" class="md-toc__link" data-md-level="2">
+                          Accessing Your Cluster
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#verifying-cluster-health" class="md-toc__link" data-md-level="2">
+                          Verifying Cluster Health
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#next-steps" class="md-toc__link" data-md-level="2">
+                          Next Steps
                         </a>
                       </li>
                   </ul>
