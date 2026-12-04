@@ -9,7 +9,14 @@ resources:
   - user/openshift-operators.yaml
   - user/openshift-pipelines.yaml
   - user/serviceaccount.yaml
-  # Update Pipeline RBAC (TODO: audit the update pipeline tasks)
+  # Update Pipeline RBAC
+  - pipeline/clusterrole.yaml
+  - pipeline/mas-pipelines.yaml
+  - pipeline/openshift-config.yaml
+  - pipeline/openshift-ingress.yaml
+  - pipeline/openshift-ingress-operator.yaml
+  - pipeline/openshift-marketplace.yaml
+  - pipeline/serviceaccount.yaml
 
   # Optional update user RBAC, NOT applied by default.  These files are for dependencies that may not exist on the cluster,
   # and a Role cannot be bound in a namespace that does not exist.  Apply only the ones that match what is installed:
@@ -19,4 +26,12 @@ resources:
   #   user/cp4d.yaml     (only if the Cloud Pak for Data CRD, ibmcpds.cpd.ibm.com, exists, for CP4D detection)
   #   user/ibm-common-services.yaml  (only if the ibm-common-services namespace exists, for legacy IBM Certificate-Manager detection)
   #   user/mas-pipelines-slack.yaml  (only if you run "mas update" with --slack-token and --slack-channel, to replace the Slack secret)
+  #
+  # Optional update pipeline RBAC, NOT applied by default, for the same reason.  Apply only the ones that match what is installed:
+  #   pipeline/ocs.yaml     (only if OpenShift Data Foundation is installed, the openshift-storage namespace exists)
+  #   pipeline/db2u.yaml    (only if Db2 is installed, the db2u namespace exists)
+  #   pipeline/ibm-common-services.yaml  (only if Db2 was installed by Cloud Pak for Data in the ibm-common-services namespace)
+  #   pipeline/kafka.yaml   (only if Kafka is installed, the strimzi namespace exists)
+  #   pipeline/mongodb.yaml (only if MongoDB Community is installed, the mongoce namespace exists)
+  #   pipeline/grafana.yaml (only for the Grafana v4 to v5 migration)
 
