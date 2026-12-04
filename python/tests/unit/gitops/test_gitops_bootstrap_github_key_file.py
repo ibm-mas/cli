@@ -29,7 +29,6 @@ SECRET_TEMPLATE = MASCLI_DIR / "templates" / "gitops" / "bootstrap" / "secret-gi
 BOOTSTRAP_FUNCTION = MASCLI_DIR / "functions" / "gitops_bootstrap"
 
 REPO_URL = "https://ghe.example.com/org/envs"
-DEFAULT_KEY_PATH = "/Users/chinmaypandey/Documents/Private key/github-app-private-key.pem"
 KEY_BODY = "ZHVtbXktYm9keS1saW5lLW9uZQ==\nZHVtbXktYm9keS1saW5lLXR3bw=="
 FAKE_KEY = f"-----BEGIN RSA PRIVATE KEY-----\n{KEY_BODY}\n-----END RSA PRIVATE KEY-----\n"  # pragma: allowlist secret
 APP_ARGS = ["--github-app-id", "1", "--github-app-installation-id", "2"]
@@ -45,7 +44,7 @@ def makeKeyFile(directory: Path, name="github-app-private-key.pem", content=FAKE
     return keyFile
 
 
-def runBootstrap(tmp_path: Path, extraArgs=None, keyPath=None, defaultPath=None):
+def runBootstrap(tmp_path: Path, extraArgs=None, keyPath=None, extraEnv=None):
     """Run the non-interactive option handling and return (process, loaded key).
 
     The loaded key is written to a file by the script, never to stdout, so output checks stay meaningful.
@@ -53,10 +52,10 @@ def runBootstrap(tmp_path: Path, extraArgs=None, keyPath=None, defaultPath=None)
     env = {"PATH": os.environ["PATH"], "SM_AWS_REGION": "r", "SM_AWS_ACCESS_KEY_ID": "k", "SM_AWS_SECRET_ACCESS_KEY": "s"}
     if keyPath is not None:
         env["GITHUB_APP_PRIVATE_KEY_PATH"] = str(keyPath)
+    env.update(extraEnv or {})
     out = tmp_path / "loaded-key.out"
-    override = f'GITHUB_APP_PRIVATE_KEY_DEFAULT_PATH="{defaultPath}"; ' if defaultPath is not None else ""
     script = (
-        f'source "{BOOTSTRAP_FUNCTION}"; {override}gitops_bootstrap_noninteractive "$@" && '
+        f'source "{BOOTSTRAP_FUNCTION}"; gitops_bootstrap_noninteractive "$@" && '
         f'printf "%s" "$GITHUB_APP_PRIVATE_KEY" > "{out}" && echo "SOURCE=$GITHUB_APP_PRIVATE_KEY_SOURCE"'
     )
     args = ["-a", "acct", "--github-url", REPO_URL, "--github-revision", "master"] + APP_ARGS + (extraArgs or [])
@@ -64,57 +63,101 @@ def runBootstrap(tmp_path: Path, extraArgs=None, keyPath=None, defaultPath=None)
     return result, (out.read_text() if out.exists() else None)
 
 
-def test_default_path_constant():
-    """Test the documented default private key location.
+def test_no_default_path_is_defined():
+    """Test that the function defines no built-in default private key location.
 
     GIVEN the bootstrap function source
-    WHEN the default key path is read from the sourced shell
-    THEN it is the private key directory path, which contains a space.
+    WHEN it is sourced in a shell
+    THEN GITHUB_APP_PRIVATE_KEY_DEFAULT_PATH is not defined.
     """
-    script = f'source "{BOOTSTRAP_FUNCTION}"; printf "%s" "$GITHUB_APP_PRIVATE_KEY_DEFAULT_PATH"'
+    script = f'source "{BOOTSTRAP_FUNCTION}"; printf "%s" "${{GITHUB_APP_PRIVATE_KEY_DEFAULT_PATH-UNSET}}"'
     result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
-    assert result.stdout == DEFAULT_KEY_PATH
-    assert " " in result.stdout
+    assert result.stdout == "UNSET"
 
 
-def test_default_path_is_used_when_no_override(tmp_path):
-    """Test that the default path is read when GITHUB_APP_PRIVATE_KEY_PATH is not set.
+def test_no_developer_specific_path_in_function_source():
+    """Test that the function source contains no hardcoded user home path.
 
-    GIVEN a key file at the default path (redirected to a temp directory) and no override
-    WHEN the options are validated
-    THEN the key content is loaded from the default path.
+    GIVEN the bootstrap function source file
+    WHEN its content is searched
+    THEN it contains neither /Users/ nor the developer name.
     """
-    keyFile = makeKeyFile(tmp_path / "default dir")
-    result, loaded = runBootstrap(tmp_path, defaultPath=keyFile)
+    source = BOOTSTRAP_FUNCTION.read_text()
+    assert "/Users/" not in source
+    assert "chinmaypandey" not in source
+
+
+def test_no_key_source_fails_clearly(tmp_path):
+    """Test that a missing key source gives a clear error.
+
+    GIVEN GitHub App IDs, no PAT, no key content and no GITHUB_APP_PRIVATE_KEY_PATH
+    WHEN the options are validated
+    THEN validation fails explaining both ways to provide the key and nothing is loaded.
+    """
+    result, loaded = runBootstrap(tmp_path)
+    assert result.returncode == 1
+    assert "private key not provided" in result.stdout
+    assert "GITHUB_APP_PRIVATE_KEY_PATH" in result.stdout
+    assert loaded is None
+
+
+def test_empty_key_path_fails_clearly(tmp_path):
+    """Test that an empty GITHUB_APP_PRIVATE_KEY_PATH behaves like an unset one.
+
+    GIVEN GitHub App IDs, no PAT, no key content and an empty GITHUB_APP_PRIVATE_KEY_PATH
+    WHEN the options are validated
+    THEN validation fails with the not provided error.
+    """
+    result, loaded = runBootstrap(tmp_path, keyPath="")
+    assert result.returncode == 1
+    assert "private key not provided" in result.stdout
+    assert loaded is None
+
+
+def test_key_content_from_environment_variable(tmp_path):
+    """Test that PEM content supplied through the environment variable is used.
+
+    GIVEN GITHUB_APP_PRIVATE_KEY holding PEM content, no --github-app-private-key option, and a missing key file path
+    WHEN the options are validated
+    THEN the environment content is used and the file is not read.
+    """
+    result, loaded = runBootstrap(tmp_path, keyPath=tmp_path / "missing.pem", extraEnv={"GITHUB_APP_PRIVATE_KEY": FAKE_KEY.strip()})
+    assert result.returncode == 0, result.stdout
+    assert loaded == FAKE_KEY.strip()
+    assert "SOURCE=option or environment variable" in result.stdout
+
+
+def test_key_path_is_used(tmp_path):
+    """Test that the key is loaded from GITHUB_APP_PRIVATE_KEY_PATH.
+
+    GIVEN a key file at a custom path and no key content
+    WHEN the options are validated
+    THEN the key content is loaded from that file.
+    """
+    keyFile = makeKeyFile(tmp_path / "custom", name="custom.pem")
+    result, loaded = runBootstrap(tmp_path, keyPath=keyFile)
     assert result.returncode == 0, result.stdout
     assert loaded == FAKE_KEY.strip()
     assert f"SOURCE=file {keyFile}" in result.stdout
 
 
-def test_missing_default_path_names_default_in_error(tmp_path):
-    """Test that a missing default key file is reported with its path.
+def test_symlinked_secret_mount_produces_no_permission_warnings(tmp_path):
+    """Test that a Kubernetes Secret style symlinked key file produces no permission warnings.
 
-    GIVEN no key file at the (redirected) default path and no override
-    WHEN the options are validated
-    THEN validation fails and names the default path.
+    GIVEN a key file reached through a symlink inside a world-readable directory, like a mounted Secret
+    WHEN the key is loaded
+    THEN loading succeeds without any permission warning and without printing key content.
     """
-    missing = tmp_path / "No Such Dir" / "github-app-private-key.pem"
-    result, _ = runBootstrap(tmp_path, defaultPath=missing)
-    assert result.returncode == 1
-    assert f"private key file not found: {missing}" in result.stdout
-
-
-def test_custom_path_overrides_default(tmp_path):
-    """Test that GITHUB_APP_PRIVATE_KEY_PATH overrides the default path.
-
-    GIVEN a key at a custom path and a different, missing default path
-    WHEN the options are validated
-    THEN the key is loaded from the custom path.
-    """
-    keyFile = makeKeyFile(tmp_path / "custom", name="custom.pem")
-    result, loaded = runBootstrap(tmp_path, keyPath=keyFile, defaultPath=tmp_path / "missing" / "key.pem")
+    mount = tmp_path / "secret-mount"
+    realKey = makeKeyFile(mount / "..data", name="private-key.pem", mode=0o444)
+    mount.chmod(0o755)
+    link = mount / "private-key.pem"
+    link.symlink_to(Path("..data") / realKey.name)
+    result, loaded = runBootstrap(tmp_path, keyPath=link)
     assert result.returncode == 0, result.stdout
     assert loaded == FAKE_KEY.strip()
+    assert "Warning" not in result.stderr
+    assert "ZHVtbXk" not in result.stdout + result.stderr
 
 
 def test_path_with_spaces(tmp_path):

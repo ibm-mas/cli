@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Install and setup Openshift Gitops
 
-# Default location of the GitHub App private key PEM file. It is deliberately outside of any Git repository.
-# Override with the GITHUB_APP_PRIVATE_KEY_PATH environment variable. Note the space in the directory name: always quote this value.
-GITHUB_APP_PRIVATE_KEY_DEFAULT_PATH="/Users/chinmaypandey/Documents/Private key/github-app-private-key.pem"
-
 # Succeeds when $1 is an unencrypted PEM private key: BEGIN/END markers that match and a base64 body. The content is never printed.
 function gitops_bootstrap_is_pem_private_key() {
   local pem="${1//$'\r'/}"
@@ -31,15 +27,20 @@ function gitops_bootstrap_file_mode() {
   stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null
 }
 
-# Load the GitHub App private key PEM from GITHUB_APP_PRIVATE_KEY_PATH (or the default path) into GITHUB_APP_PRIVATE_KEY.
-# The key content is never printed; errors only name the file path.
+# Load the GitHub App private key PEM from the file named by GITHUB_APP_PRIVATE_KEY_PATH into GITHUB_APP_PRIVATE_KEY.
+# The key content is never printed; errors only name the file path. Permission warnings are skipped for symlinked key files
+# (e.g. a mounted Kubernetes Secret), whose directory and file modes are managed by the platform.
 function gitops_bootstrap_load_github_app_private_key() {
-  local keyPath="${GITHUB_APP_PRIVATE_KEY_PATH:-${GITHUB_APP_PRIVATE_KEY_DEFAULT_PATH}}"
+  local keyPath="${GITHUB_APP_PRIVATE_KEY_PATH:-}"
   local keyDir keyContent mode
 
+  if [[ -z "${keyPath}" ]]; then
+    echo "GitHub App private key not provided: set --github-app-private-key / GITHUB_APP_PRIVATE_KEY (PEM content) or GITHUB_APP_PRIVATE_KEY_PATH (path to a PEM file)"
+    return 1
+  fi
   if [[ ! -e "${keyPath}" ]]; then
     echo "GitHub App private key file not found: ${keyPath}"
-    echo "Store the PEM file at that path, set GITHUB_APP_PRIVATE_KEY_PATH to its location, or provide --github-app-private-key"
+    echo "Set GITHUB_APP_PRIVATE_KEY_PATH to the location of the PEM file, or provide --github-app-private-key"
     return 1
   fi
   if [[ ! -f "${keyPath}" ]]; then
@@ -64,13 +65,15 @@ function gitops_bootstrap_load_github_app_private_key() {
     return 1
   fi
 
-  mode="$(gitops_bootstrap_file_mode "${keyPath}")"
-  if [[ "${mode}" =~ ^[0-7]+$ ]] && (( 8#${mode} & 8#077 )); then
-    echo "Warning: GitHub App private key file permissions are ${mode}, recommended 600: chmod 600 \"${keyPath}\"" >&2
-  fi
-  mode="$(gitops_bootstrap_file_mode "${keyDir}")"
-  if [[ "${mode}" =~ ^[0-7]+$ ]] && (( 8#${mode} & 8#077 )); then
-    echo "Warning: GitHub App private key directory permissions are ${mode}, recommended 700: chmod 700 \"${keyDir}\"" >&2
+  if [[ ! -L "${keyPath}" ]]; then
+    mode="$(gitops_bootstrap_file_mode "${keyPath}")"
+    if [[ "${mode}" =~ ^[0-7]+$ ]] && (( 8#${mode} & 8#077 )); then
+      echo "Warning: GitHub App private key file permissions are ${mode}, recommended 600: chmod 600 \"${keyPath}\"" >&2
+    fi
+    mode="$(gitops_bootstrap_file_mode "${keyDir}")"
+    if [[ "${mode}" =~ ^[0-7]+$ ]] && (( 8#${mode} & 8#077 )); then
+      echo "Warning: GitHub App private key directory permissions are ${mode}, recommended 700: chmod 700 \"${keyDir}\"" >&2
+    fi
   fi
 
   export GITHUB_APP_PRIVATE_KEY="${keyContent}"
@@ -312,15 +315,15 @@ GitHub Repository Configuration:
       --github-pat ${COLOR_YELLOW}APP_REPO_PAT${TEXT_RESET}                        Personal Access Token to access your GitHub repository (optional when using GitHub App)
       --github-app-id ${COLOR_YELLOW}GITHUB_APP_ID${TEXT_RESET}                    GitHub App ID
       --github-app-installation-id ${COLOR_YELLOW}GITHUB_APP_INSTALLATION_ID${TEXT_RESET}  GitHub App Installation ID
-      --github-app-private-key ${COLOR_YELLOW}GITHUB_APP_PRIVATE_KEY${TEXT_RESET}      GitHub App private key PEM content (not a file path). Optional: when omitted, the key is read from the file below
-      ${COLOR_YELLOW}GITHUB_APP_PRIVATE_KEY_PATH${TEXT_RESET}                          Environment variable only. Path to the GitHub App private key PEM file (paths with spaces are supported). Defaults to "${GITHUB_APP_PRIVATE_KEY_DEFAULT_PATH}". The file must be outside any Git repository, with permissions 600 (directory 700)
+      --github-app-private-key ${COLOR_YELLOW}GITHUB_APP_PRIVATE_KEY${TEXT_RESET}      GitHub App private key PEM content (not a file path). Optional: when omitted, GITHUB_APP_PRIVATE_KEY_PATH is required
+      ${COLOR_YELLOW}GITHUB_APP_PRIVATE_KEY_PATH${TEXT_RESET}                          Environment variable only. Path to the GitHub App private key PEM file (paths with spaces are supported). Required when the private key content is not provided. The file must be outside any Git repository, with permissions 600 (directory 700; not checked for symlinks such as a mounted Kubernetes Secret)
       --github-enterprise-api-url ${COLOR_YELLOW}GITHUB_ENTERPRISE_API_URL${TEXT_RESET}  GitHub Enterprise API base URL, e.g. https://github.ibm.com/api/v3 (GitHub App only, optional)
       --github-proxy ${COLOR_YELLOW}GITHUB_PROXY${TEXT_RESET}                    Optional proxy URL used by ArgoCD to access the GitHub repository
       --github-skip-server-verification ${COLOR_YELLOW}GITHUB_SKIP_SERVER_VERIFICATION${TEXT_RESET}  Skip TLS server verification, true or false (defaults to false)
       --github-ca-cert ${COLOR_YELLOW}GITHUB_CA_CERT${TEXT_RESET}                  CA certificate PEM content to trust for the GitHub host (optional, separate from the GitHub App private key)
 
 Authentication: when --github-pat is supplied it is used, otherwise --github-app-id, --github-app-installation-id and a private key are all required.
-The private key is taken from --github-app-private-key / GITHUB_APP_PRIVATE_KEY when set, otherwise it is read from GITHUB_APP_PRIVATE_KEY_PATH (or the default path above).
+The private key is taken from --github-app-private-key / GITHUB_APP_PRIVATE_KEY when set, otherwise it is read from the file named by GITHUB_APP_PRIVATE_KEY_PATH.
 
 Other Commands:
   -h, --help                                            Show this help message
