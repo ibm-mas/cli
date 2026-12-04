@@ -1,0 +1,50 @@
+# OPTIONAL: apply this file only when Db2 was installed by Cloud Pak for Data / Common Services in the legacy
+# ibm-common-services namespace.  It is deliberately not listed in kustomization.yaml.
+#   oc apply -f ibm-common-services.yaml
+# The Db2 role checks whether ODLM runs in ibm-common-services, and if it does, removes the old Db2 OperandRequest,
+# subscription and CSV from there before reinstalling the operator in the Db2 namespace.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:ibm-common-services
+  namespace: ibm-common-services
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:ibm-common-services
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:ibm-common-services
+  namespace: ibm-common-services
+rules:
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+
+  - apiGroups:
+      - operator.ibm.com
+    resources:
+      - operandrequests
+    verbs:
+      - get
+      - delete
+
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+      - clusterserviceversions
+    verbs:
+      - get
+      - list
+      - delete

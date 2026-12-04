@@ -1,0 +1,76 @@
+# OPTIONAL: apply this file only when Kafka is installed.
+# It is deliberately not listed in kustomization.yaml.  A RoleBinding cannot be created in a namespace that does not exist.
+#   oc apply -f kafka.yaml
+#
+# The rules are a ClusterRole and contain no namespace.  The RoleBinding at the end is the only place the Kafka
+# namespace appears, so access is limited to that one namespace.  The default namespace is "strimzi".  If yours is
+# different (the namespace "mas update" detected, or --kafka-namespace), apply the file like this:
+#   sed 's/namespace: strimzi/namespace: <your-namespace>/' kafka.yaml | oc apply -f -
+---
+# Why ClusterRole: the Kafka namespace is configurable and not known in advance, the rules are only granted in the
+# namespace of the RoleBinding below
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:update-pipeline:kafka
+rules:
+  # The Kafka operator subscription channel is patched to the default channel of the package
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - patch
+
+  # After the patch the pipeline reads the OperatorCondition to confirm the new operator version
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - operatorconditions
+    verbs:
+      - get
+      - list
+
+  # The pipeline waits for the operator, entity-operator and kafka-exporter deployments to be ready
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+      - list
+
+  # The Kafka version is patched, then the pipeline waits for the Kafka instances to be Ready
+  - apiGroups:
+      - kafka.strimzi.io
+    resources:
+      - kafkas
+    verbs:
+      - get
+      - list
+      - patch
+
+  # The pipeline checks the rolling update progress of the Kafka brokers
+  - apiGroups:
+      - core.strimzi.io
+    resources:
+      - strimzipodsets
+    verbs:
+      - get
+      - list
+---
+# The only namespace-specific part of this file
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:kafka
+  namespace: strimzi
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:update-pipeline:kafka
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
