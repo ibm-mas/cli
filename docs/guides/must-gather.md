@@ -120,13 +120,6 @@ Collect data for all MAS instances, critical cluster resources, and most MAS dep
 uvx mas-cli must-gather -d /mnt/home/must-gather
 ```
 
-### Include Secret Data
-By default secret data is not included in the must-gather archive, only the existence of the secret is recorded and how many fields it contains. Adding the `--secret-data` flag will trigger the inclusion of the secret data as well.
-
-```bash
-uvx mas-cli must-gather -d /mnt/home/must-gather --secret-data
-```
-
 ### Quick Collection
 This must-gather will omit pod logs, it runs faster but collects less diagnostic data.
 
@@ -154,6 +147,26 @@ uvx mas-cli must-gather -d /mnt/home/must-gather --collectors mas --mas-instance
 # Collect only MAS and SLS, skip OCP and other dependencies
 uvx mas-cli must-gather -d /mnt/home/must-gather --collectors mas,sls --mas-instance-ids "inst3" --mas-app-ids "manage"
 ```
+
+### SLS Collection
+The SLS collector never collects every SLS in the cluster. The SLS to collect is chosen in this order:
+
+1. **`--sls-namespaces`**: if set, exactly those namespaces are collected (each must contain a `LicenseService`).
+2. **The SLS bound to the MAS instances**: otherwise the `SlsCfg` in each MAS instance's core namespace is used to find its SLS. The instances are those in `--mas-instance-ids`, or every MAS instance in the cluster when it is not set.
+3. **Neither finds an SLS**: an error is logged that no `LicenseService` was found bound to the MAS instance(s), and no SLS is collected. The other collectors still run.
+
+```bash
+# Only the SLS used by inst1, other SLS instances on the cluster are not collected
+uvx mas-cli must-gather -d /mnt/home/must-gather --collectors mas,sls --mas-instance-ids "inst1"
+
+# Explicitly target an SLS, for example one that is not bound to a MAS instance in this cluster
+uvx mas-cli must-gather -d /mnt/home/must-gather --collectors sls --sls-namespaces "ibm-sls"
+```
+
+If only some of the requested instances have an SLS in the cluster, those are collected and a warning is logged for the others. An SLS that is external to the cluster cannot be collected.
+
+!!! note
+    These options limit the content collected, but they are not a security boundary. On multi-tenant clusters, run the must-gather with an account scoped to the namespaces that tenant is permitted to see.
 
 ### Containerized Execution
 You can also run the must-gather in a containerized environment:

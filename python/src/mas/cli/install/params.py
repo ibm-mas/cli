@@ -125,7 +125,6 @@ optionalParams = [
     "db2u_kind",
     # CP4D
     "cpd_product_version",
-    "cpd_install_cognos",
     "cpd_install_ws",
     "cpd_install_wml",
     "cpd_install_ae",
@@ -146,12 +145,12 @@ optionalParams = [
     # COS
     "cos_type",
     "cos_resourcegroup",
+    "cos_region",
     "cos_apikey",
     "cos_instance_name",
     "cos_bucket_name",
     # Attachments
     "mas_manage_attachments_provider",
-    "mas_manage_attachment_configuration_mode",
     # ECK
     "eck_action",
     "eck_enable_logstash",
@@ -213,6 +212,7 @@ optionalParams = [
     "aiservice_odh_model_deployment_type",
     # RHOAI
     "aiservice_rhoai_model_deployment_type",
+    "rhoai_channel",
     "rhoai",
     # AI Service
     "aiservice_s3_accesskey",
@@ -268,4 +268,7 @@ optionalParams = [
     # Slack Integration
     "slack_token",
     "slack_channel",
+    # OLM Install Plan Approval
+    "olm_approval_mode",
+    "olm_approval_timeout",
 ]

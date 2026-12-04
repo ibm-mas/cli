@@ -18,7 +18,7 @@ PACKAGE_CONFIGS = [
     ("Optional Dependencies", "aiservice", "ibm-aiservice", "aiservice_version", False),
     ("Optional Dependencies", "aiservice", "ibm-aiservice-tenant", "aiservice_tenant_version", False),
     ("Optional Dependencies", "aiservice", "opendatahub", "odh_version", False),
-    ("Optional Dependencies", "aiservice", "minio", "minio_extras_version", False),
+    ("Optional Dependencies", "aiservice", "minio", "minio_version", False),
     ("Optional Dependencies", "data-dictionary", "ibm-data-dictionary", "dd_version", False),
     ("Optional Dependencies", "db2u-s11", "ibm-db2uoperator-s11", "db2u_version", False),
     ("Optional Dependencies", "db2u-s12", "ibm-db2uoperator-s12", "db2u_version", False),
@@ -50,7 +50,6 @@ PACKAGE_CONFIGS = [
     ("Cloud Pak for Data - WML", "cp4d-wml", "ibm-wml-cpd", "wml_version", True),
     ("Cloud Pak for Data - WML", "cp4d-wml", "ibm-redis-cp", "redis_version", True),
     ("Cloud Pak for Data - Spark", "cp4d-spark", "ibm-analyticsengine", "spark_version", True),
-    ("Cloud Pak for Data - Cognos", "cp4d-cognos", "ibm-cognos-analytics-prod", "cognos_version", True),
 ]
 
 # Helm-chart-only CASE bundles: no standalone ISC image files exist for these.

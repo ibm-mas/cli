@@ -598,6 +598,83 @@ function manage_customer_mref_password() {
   fi
 }
 
+# Mirrors a branch that was just pushed to the primary GitOps repo to a second GitHub instance repo.
+# Each attempt first pulls (rebase) the branch from the mirror, if it exists there, and then pushes, so
+# commits made directly on the mirror do not cause the push to be rejected. The local clone is reset to
+# its original commit afterwards so the caller never sees mirror-only changes.
+# Callers must only call this when GHE_MIRROR_URL is set. It never fails the caller: a mirror failure
+# is logged as a warning so it can not block the primary GitOps flow.
+#
+# Environment variables:
+#   GHE_MIRROR_URL  - full https URL of the mirror repo, e.g. https://ibm.ghe.com/sw-gitops/maximo-test
+#   GHC_GITHUB_PAT  - PAT for the mirror GitHub instance
+#
+# Parameters:
+#   $1 - local git repo directory
+#   $2 - branch to mirror
+function mirror_push_to_secondary_remote() {
+  local MIRROR_REPO_DIR="$1"
+  local MIRROR_BRANCH="$2"
+
+  if [[ -z "${GHC_GITHUB_PAT}" ]]; then
+    echo "$(logts) WARNING: mirror: GHE_MIRROR_URL is set but GHC_GITHUB_PAT is not, skipping mirror push"
+    return 0
+  fi
+
+  # Insert the credentials after the scheme: https://host/org/repo -> https://git:PAT@host/org/repo
+  local MIRROR_URL="${GHE_MIRROR_URL%/}"
+  local MIRROR_AUTH_URL="https://git:${GHC_GITHUB_PAT}@${MIRROR_URL#https://}"
+  local mirror_retries=3
+  local mirror_delay=10
+  local mirror_rc=1
+  local m
+
+  # Remember where the primary push left the clone so it can be restored after mirroring
+  local ORIG_HEAD
+  ORIG_HEAD=$(git -C "${MIRROR_REPO_DIR}" rev-parse HEAD)
+
+  for (( m=1; m<=mirror_retries; m++ )); do
+    # Step 1: pull first, but only if the branch already exists on the mirror
+    echo ""
+    echo "$(logts) git pull --rebase ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
+    echo "-------------------------------------------------"
+    if git -C "${MIRROR_REPO_DIR}" ls-remote --exit-code --heads "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" > /dev/null 2>&1; then
+      # Mask the PAT in any git output
+      git -C "${MIRROR_REPO_DIR}" pull --rebase "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" 2>&1 | sed "s/${GHC_GITHUB_PAT}/****/g"
+      if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
+        echo "$(logts) mirror: pull --rebase failed, aborting rebase"
+        git -C "${MIRROR_REPO_DIR}" rebase --abort > /dev/null 2>&1
+      fi
+    else
+      echo "$(logts) mirror: branch ${MIRROR_BRANCH} does not exist on the mirror yet, nothing to pull"
+    fi
+
+    # Step 2: push
+    echo ""
+    echo "$(logts) git push ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
+    echo "-------------------------------------------------"
+    git -C "${MIRROR_REPO_DIR}" push "${MIRROR_AUTH_URL}" \
+      "refs/heads/${MIRROR_BRANCH}:refs/heads/${MIRROR_BRANCH}" 2>&1 | sed "s/${GHC_GITHUB_PAT}/****/g"
+    mirror_rc=${PIPESTATUS[0]}
+    if [[ ${mirror_rc} -eq 0 ]]; then
+      echo "$(logts) mirror: pushed ${MIRROR_BRANCH} to ${MIRROR_URL}"
+      break
+    fi
+    if (( m < mirror_retries )); then
+      echo "$(logts) mirror: attempt ${m} of ${mirror_retries} failed (rc: ${mirror_rc}), retry in ${mirror_delay}s"
+      sleep ${mirror_delay}
+    fi
+  done
+
+  # Restore the clone to the commit the primary push left it on
+  git -C "${MIRROR_REPO_DIR}" reset --hard "${ORIG_HEAD}" > /dev/null 2>&1
+
+  if [[ ${mirror_rc} -ne 0 ]]; then
+    echo "$(logts) WARNING: mirror: failed to push ${MIRROR_BRANCH} to ${MIRROR_URL} (rc: ${mirror_rc}), continuing"
+  fi
+  return 0
+}
+
 function clone_target_git_repo() {
   GITHUB_HOST=$1
   GITHUB_ORG=$2
@@ -607,17 +684,36 @@ function clone_target_git_repo() {
   SSH_PATH=$6
   CURRENT_DIR=$PWD
   cd $LOCAL_DIR
+
+  retries=5
+  retry_delay=30
+
+for ((attempt=1; attempt<=retries; attempt++)); do
   if [ "$SSH_PATH" == "false" ]; then
     echo ""
     echo "$(logts) git clone https://git:****@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH"
     echo "-------------------------------------------------"
-    git clone https://git:$GITHUB_PAT@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH || exit 1
+    git clone https://git:$GITHUB_PAT@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH
   else
     echo ""
     echo "$(logts) git -c \"core.sshCommand=ssh -i $SSH_PATH -F /dev/null\" clone git@$GITHUB_HOST:$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH"
     echo "-------------------------------------------------"
-    git -c "core.sshCommand=ssh -i $SSH_PATH -F /dev/null" clone git@$GITHUB_HOST:$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH || exit 1
+    git -c "core.sshCommand=ssh -i $SSH_PATH -F /dev/null" clone git@$GITHUB_HOST:$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH
   fi
+
+  if [[ $? -eq 0 ]]; then
+    break
+  fi
+
+  rm -rf "${LOCAL_DIR}/${GITHUB_REPO}"
+
+  if (( attempt < retries )); then
+    sleep "$retry_delay"
+  else
+    echo "git: Failed to clone ${GITHUB_REPO} branch ${GIT_BRANCH} after ${retries} attempts, exit with error"
+    exit 1
+  fi
+done
   cd $PWD
 }
 
@@ -655,28 +751,38 @@ function save_to_target_git_repo() {
     interval=30
     index=0
     while true; do
+      return_code=0
       echo ""
       echo "$(logts) git fetch origin $GIT_BRANCH"
       echo "-------------------------------------------------"
-      git fetch origin $GIT_BRANCH || exit 1
+      git fetch origin $GIT_BRANCH || return_code=$?
 
-      echo ""
-      echo "$(logts) git pull origin --rebase"
-      echo "-------------------------------------------------"
-      git pull origin --rebase || exit 1
+      if [ $return_code -eq 0 ]; then
+        echo ""
+        echo "$(logts) git pull origin --rebase"
+        echo "-------------------------------------------------"
+        git pull origin --rebase || return_code=$?
 
-      echo ""
-      echo "$(logts) git pull origin $GIT_BRANCH --rebase"
-      echo "-------------------------------------------------"
-      git pull origin $GIT_BRANCH --rebase || exit 1
+        if [ $return_code -eq 0 ]; then
+          echo ""
+          echo "$(logts) git pull origin $GIT_BRANCH --rebase"
+          echo "-------------------------------------------------"
+          git pull origin $GIT_BRANCH --rebase || return_code=$?
 
-      echo ""
-      echo "$(logts) git push -u origin $GIT_BRANCH"
-      echo "-------------------------------------------------"
-      git push -u origin $GIT_BRANCH
-      return_code=$?
+          if [ $return_code -eq 0 ]; then
+            echo ""
+            echo "$(logts) git push -u origin $GIT_BRANCH"
+            echo "-------------------------------------------------"
+            git push -u origin $GIT_BRANCH || return_code=$?
+          fi
+        fi
+      fi
+  
       if [ $return_code -eq 0 ]; then
         echo "git: Pushing changes to branch $GIT_BRANCH success"
+        if [[ -n "${GHE_MIRROR_URL}" ]]; then
+          mirror_push_to_secondary_remote "$PWD" "$GIT_BRANCH"
+        fi
         sleep 10
         break
       fi
@@ -1223,6 +1329,9 @@ function git_push_with_retries {
       echo ""
       echo "git_push_with_retries: success"
       echo "================================================="
+      if [[ -n "${GHE_MIRROR_URL}" ]]; then
+        mirror_push_to_secondary_remote "${GITOPS_REPO_DIR}" "${GIT_BRANCH}"
+      fi
       return 0
     fi
 
