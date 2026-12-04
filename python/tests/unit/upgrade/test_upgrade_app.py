@@ -861,6 +861,7 @@ def test_launch_upgrade_applies_rbac_when_required():
 
     with (
         patch("mas.cli.upgrade.app.installOpenShiftPipelines", return_value=True),
+        patch("mas.cli.upgrade.app.UpgradeApp.getPreinstallRBACRootDir", return_value="/fake/rbac"),
         patch("mas.cli.upgrade.app.getInstalledApps", return_value=["manage"]) as mock_apps,
         patch("mas.cli.upgrade.app.applyPreInstallMASRBAC") as mock_apply,
         patch("mas.cli.upgrade.app.UpgradeApp.getPreinstallRBACRootDir", return_value="/fake/rbac"),
