@@ -11,6 +11,7 @@ An audit of all 39 plan documents in `.bob/plans/` (2026-12-04/05) classified ea
 - [x] Deleted 15 completed plans (implemented, docs adequate or internal-only — full list in git history of this commit)
 - [x] Fixed the regression flagged by the audit: `python/src/mas/cli/db2_migration/app.py:14` imported `from openshift.dynamic.exceptions import NotFoundError` even though the `openshift` dependency was removed in #2402 (db2_migration was added afterwards and reintroduced the dead import). Now imports `kubernetes.dynamic.exceptions.NotFoundError`, matching the rest of the codebase.
 - [x] Removed the now-dangling reference to the deleted tui-pilot-test-plan from `python/AGENTS.md`
+- [x] Completed the `2026-05-20-docs-reorganization.md` leftovers (2026-12-05): deleted the dead pages (`guides/backup-restore.md`, `commands/backup.md`, `commands/restore.md` — all superseded by the split backup/restore guides), migrated the 5 live command pages (`pre-install`, `configure-mcpi`, `configtool-oidc`, `debug`, `mirror-redhat-images`) from `docs/commands/` to `docs/guides/`, added `Pre-Install RBAC` to the nav (it had never had a nav entry), added redirect_maps for all 8 old URLs, and updated the links in `index.md`, `guides/install.md`, and `guides/mirroring-v2.md`. `docs/commands/` is now empty and removed. Verified with a production `mkdocs build --strict` (passes; only pre-existing INFO about a broken in-page anchor in `mirroring-v2.md`). Plan file deleted.
 
 ## Plans kept as-is (not implemented or partial — do not harvest, do not delete)
 
@@ -19,7 +20,6 @@ An audit of all 39 plan documents in `.bob/plans/` (2026-12-04/05) classified ea
 | `2026-11-21-action-preview-install-update-upgrade.md` | Not started — plan only. No `--dry-run`, no action-preview annotations exist. |
 | `2026-11-15-mas-console-plugin-poc.md` | Not implemented — no plugin code in this repo or sibling repos. |
 | `2026-11-15-tui-visual-polish-plan.md` | Partial — phases 1–3.4 merged; phase 4 (quit confirmation, notify toasts, "Running: \<step\>" overlay title, DataTable review screen) and phase 5 (SVG screenshot export) never landed. |
-| `2026-05-20-docs-reorganization.md` | Partial — `docs/guides/backup-restore.md` still exists but is orphaned from the nav; 5 files remain in `docs/commands/`; `docs/commands/backup.md` + `restore.md` coexist with redirect_maps for the same paths in `mkdocs.yml` (redundant, can break mkdocs redirect builds). |
 
 ## Harvest backlog
 
@@ -56,9 +56,11 @@ Each entry below is an implemented plan whose user-facing behavior is missing or
 - [ ] `2026-11-27-upgrade-target-channel-override.md` — `--next-channel` explicit-target semantics (complete override, never short-circuits with "No action required"; current-or-next-hop validation; idempotent re-run of a partially-failed upgrade), the failed-upgrade recovery scenario from the plan's Context, and the TUI target-selection step.
 - [ ] `2026-11-24-cluster-wide-approval-gate-full-scope.md` — small: the enablement matrix (which pipeline tasks run the approval gate on/off; only mas-update post-update-verify sets `verify_subscription_approvals=True`) and the up-front full-scope report / approve-in-any-order behavior. Core behavior is already covered in ansible-devops `docs/olm-manual-approvals.md` — link to it.
 
-### 5. Tekton bundles reference — new `docs/reference/` page
+### 5. Tekton bundles reference — maintainer docs
 
-- [ ] `2026-11-15-tekton-gitops-bundle-split.md` — the three-bundle split (`ibm-mas-tekton.yaml`, `ibm-mas-tekton-fvt.yaml`, `ibm-mas-tekton-gitops.yaml`), which bundle ships where (CLI templates vs Artifactory-only), behavior changes (gitops resources no longer in main bundle; gitops-mas-fvt-preparer* moved from FVT to gitops bundle), and the layering rule (apply main bundle first, then gitops). Plan §1, §5, §6 are near-publishable.
+**Completed 2026-12-05** — landed as a new `tekton/README.md` instead of a `docs/reference/` page (user decision: bundle construction and layering is maintainer/developer-facing, not CLI-user documentation). Covers the three bundles, routing rules and special cases, layering rules, CLI runtime behaviour, generation, and local development + testing. Plan file deleted.
+
+- [x] `2026-11-15-tekton-gitops-bundle-split.md` — the three-bundle split (`ibm-mas-tekton.yaml`, `ibm-mas-tekton-fvt.yaml`, `ibm-mas-tekton-gitops.yaml`), which bundle ships where (CLI templates vs Artifactory-only), behavior changes (gitops resources no longer in main bundle; gitops-mas-fvt-preparer* moved from FVT to gitops bundle), and the layering rule (apply main bundle first, then gitops). Plan §1, §5, §6 are near-publishable.
 
 ### 6. Install guide additions — `docs/guides/install.md`
 
@@ -72,5 +74,5 @@ Each entry below is an implemented plan whose user-facing behavior is missing or
 
 ## Related follow-ups surfaced by the audit (code, not docs)
 
-- `image/cli/mascli/must-gather/mg-quick-summary-mas` — the bash quick-summary script may still exist in the image even though the Python feature was removed before merge (flagged by the remove-quick-summary plan). Verify and remove if present.
-- `2026-05-20-docs-reorganization.md` leftovers (see keep table): orphaned `backup-restore.md`, 5 unmigrated `docs/commands/` pages, redundant redirect_maps.
+- ~~`image/cli/mascli/must-gather/mg-quick-summary-mas`~~ — **Resolved 2026-12-05, nothing to remove.** The entire `image/cli/mascli/must-gather/` directory (all `mg-*` bash scripts, including the quick-summary script) was deleted when the Python must-gather landed in `39b01aee2b6` (#2355). The only remaining image script is `image/cli/usr/bin/gather`, the OpenShift must-gather image entrypoint — a thin wrapper that checks cluster connectivity and runs `mas must-gather`.
+- ~~`2026-05-20-docs-reorganization.md` leftovers~~ — **Resolved 2026-12-05.** Dead pages deleted, 5 command pages migrated to `guides/` with redirects, `Pre-Install RBAC` added to the nav, `docs/commands/` removed. See the completed item above; production `mkdocs build --strict` passes.
