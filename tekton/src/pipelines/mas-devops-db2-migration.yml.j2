@@ -15,7 +15,10 @@ spec:
       type: string
       default: IfNotPresent
 
-    # OLM install plan approval (referenced by cli-params.yml.j2)
+    # OLM install plan approval: "Manual" pauses roles at every install plan
+    # awaiting human approval. Empty = Automatic (with the approval mode
+    # mismatch fast-fail active by default)
+    # -------------------------------------------------------------------------
     - name: olm_approval_mode
       type: string
       default: ""

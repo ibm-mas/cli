@@ -43,6 +43,8 @@ main bundle before the gitops bundle.
 Run with: pytest tekton/test_bundles.py -v
 """
 
+import json
+import re
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
@@ -213,6 +215,41 @@ def test_pipeline_taskrefs_resolvable(bundle_file, bundle_key, bundle_resources)
                 assert ref in available_tasks, (
                     f"Pipeline {pipeline_name} in {bundle_file.name} references " f"task {ref} which is not available in this bundle or the main bundle"
                 )
+
+
+PIPELINE_PARAM_REF_RE = re.compile(r"\$\(params\.([A-Za-z0-9_]+)")
+
+
+def test_pipeline_task_param_references_resolve():
+    """Every $(params.X) reference in a pipeline's tasks must be a declared spec.params entry.
+
+    The Tekton v1 validating admission webhook rejects a Pipeline whose task params reference
+    non-existent parameters (HTTP 400 "non-existent parameter references"), at apply time.  The
+    shared taskdefs/common/cli-params.yml.j2 include injects $(params.olm_approval_mode) and
+    $(params.olm_approval_timeout) into every CLI-launched pipeline, so each pipeline must
+    declare those params (via the params/common.yml.j2 include or explicitly) -- this test
+    would have caught mas-devops-db2-migration shipping without them.
+    """
+    failures: List[str] = []
+
+    for pipeline_file in sorted(PIPELINES_DIR.glob("*.yaml")):
+        doc = _load_yaml(pipeline_file)
+        if doc.get("kind") != "Pipeline":
+            continue
+        pipeline_name = doc.get("metadata", {}).get("name")
+
+        declared = {p.get("name") for p in doc.get("spec", {}).get("params", []) or []}
+        # Serialize tasks and finally so references anywhere within them (param values, when
+        # expressions, matrix, etc.) are checked; $(context.*) and $(tasks.*) references have
+        # different semantics and are not matched by the pattern
+        task_sections = (doc.get("spec", {}).get("tasks", []) or []) + (doc.get("spec", {}).get("finally", []) or [])
+        for match in PIPELINE_PARAM_REF_RE.finditer(json.dumps(task_sections)):
+            param = match.group(1)
+            if param not in declared:
+                failures.append(f"{pipeline_name}: $(params.{param}) is referenced in a task but not declared in spec.params")
+
+    failures = sorted(set(failures))
+    assert not failures, "Pipelines with unresolved parameter references (rejected by the Tekton v1 webhook):\n  " + "\n  ".join(failures)
 
 
 def _role_steps(task_spec: Dict) -> List[Dict]:
