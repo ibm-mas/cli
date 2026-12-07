@@ -7,7 +7,7 @@ spec:
   description: >-
     Prepares and runs the FVT through an AWX/AAP job instead of connecting to the cluster from the pipeline,
     so that it also works for private clusters. Every parameter that is not an AAP setting is sent to the job
-    as an extra var with the same name. AAP_URL and AAP_TOKEN come from the secure-properties secret.
+    as an extra var with the same name. AAP_URL, AAP_TOKEN and AAP_INSECURE come from the secure-properties secret.
   params:
     - name: cluster_name
       type: string
