@@ -10,11 +10,12 @@
 # *****************************************************************************
 
 import logging
+from os import path
 from halo import Halo
 
 from ..cli import BaseApp
 from .argParser import setupRBACArgParser
-from mas.devops.mas import getInstalledApps
+from mas.devops.mas import getInstalledApps, getMasChannel
 from mas.devops.tekton import prepareInstallRBAC
 
 logger = logging.getLogger(__name__)
@@ -51,8 +52,14 @@ class SetupRBACApp(BaseApp):
         # the others do not exist).  Core is always present and is always part of the list.  Install creates everything, since
         # the applications are not installed yet.
         apps = None
+        manageFoundation = False
         if action == "upgrade":
             apps = getInstalledApps(self.dynamicClient, instanceId)
+
+            # A 9.0.x instance without Manage is upgraded to 9.1.x by installing Manage Foundation as part of the upgrade pipeline
+            # (see should_install_manage_foundation in mas upgrade), which needs permissions that no other upgrade does
+            currentChannel = getMasChannel(self.dynamicClient, instanceId)
+            manageFoundation = currentChannel is not None and currentChannel.startswith("9.0") and "manage" not in apps
 
         self.printH1(f"Create RBAC resources for MAS {action}")
         self.printDescription(
@@ -67,6 +74,8 @@ class SetupRBACApp(BaseApp):
         self.printSummary("User Service Account", userSA)
         self.printSummary("Pipeline Service Account", pipelineSA)
         self.printSummary("Applications", ",".join(apps) if apps is not None else "all")
+        if action == "upgrade":
+            self.printSummary("Manage Foundation install", "included" if manageFoundation else "not required")
 
         with Halo(text=f"Applying RBAC resources for {instanceId}...", spinner=self.spinner) as h:
             prepareInstallRBAC(
@@ -76,6 +85,13 @@ class SetupRBACApp(BaseApp):
                 installRBACDir=self._rbacBundleDir(action),
                 apps=apps,
             )
+            if manageFoundation:
+                prepareInstallRBAC(
+                    dynClient=self.dynamicClient,
+                    namespace=pipelineNamespace,
+                    instanceId=instanceId,
+                    installRBACDir=path.join(self._rbacBundleDir(action), "manage-foundation"),
+                )
             h.stop_and_persist(symbol=self.successIcon, text=f"{action.capitalize()} RBAC is ready for {instanceId}")
 
         self.printH1("Next Steps")

@@ -1,0 +1,10 @@
+resources:
+  # Namespaces that do not exist yet on a 9.0.x instance without Manage
+  - namespaces.yaml
+  # Upgrade User
+  - user/mas-x-manage.yaml
+  # Upgrade Pipeline RBAC
+  - pipeline/clusterrole.yaml
+  - pipeline/db2u.yaml
+  - pipeline/mas-x-core.yaml
+  - pipeline/mas-x-manage.yaml

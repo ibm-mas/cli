@@ -1,0 +1,140 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:db2u
+  namespace: db2u
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:db2u
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:db2u
+  namespace: db2u
+rules:
+  # The db2 role applies the kyverno label to the db2u namespace
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+      - patch
+
+  # The db2 role installs the Db2u operator (OperatorGroup and Subscription), applySubscription approves the InstallPlan
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # The db2 role writes the ibm-registry pull secret and reads the Db2 certificate and instance password secrets
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+
+  # The db2 role reads db2u-release, suite_db2_setup_for_manage writes the Db2 config version and enforce-config configmaps
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+      - create
+      - patch
+
+  # The db2 role creates the Db2uCluster or Db2uInstance and waits for it, and reads the Db2uEngine version
+  - apiGroups:
+      - db2u.databases.ibm.com
+    resources:
+      - db2uclusters
+      - db2uinstances
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - patch
+  - apiGroups:
+      - db2u.databases.ibm.com
+    resources:
+      - db2uengines
+    verbs:
+      - get
+
+  # The db2 role waits for the Db2 statefulset and sets the timezone on it
+  - apiGroups:
+      - apps
+    resources:
+      - statefulsets
+    verbs:
+      - get
+      - patch
+
+  # The db2 role waits for the Db2 engine service
+  - apiGroups:
+      - ""
+    resources:
+      - services
+    verbs:
+      - get
+
+  # The db2 role creates the internal CA, issuer and the Db2 certificate, and waits for the CA certificate to be Ready
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - issuers
+      - certificates
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - patch
+
+  # The db2 role creates the Db2 TLS route and removes a conflicting db2u-tls-route
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+      - delete
+
+  # The db2 role and suite_db2_setup_for_manage look up the Db2 pods, copy scripts into them and run them (oc cp / oc exec)
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - pods/log
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - create
