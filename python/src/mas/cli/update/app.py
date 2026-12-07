@@ -13,6 +13,8 @@ import logging
 import re
 from typing import Callable, Optional
 
+import yaml
+
 from halo import Halo
 from prompt_toolkit import print_formatted_text, HTML
 
@@ -823,6 +825,55 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             ]
         )
 
+    # Maps (cpd-platform operator CSV version, Ibmcpd.spec.version) to the CP4D product version.
+    # Ibmcpd.spec.version is not always the product version: on Helm-managed installs (CP4D 5.4.0+)
+    # the Ansible role sets it to the component CR version (e.g. 5.10.0 for product version 5.4.0).
+    # Source of truth: cpd_platform csv_version/cr_version in the cp4d role's olm-utils-cm-*.yml.j2
+    _CPD_PRODUCT_VERSIONS = {
+        ("6.2.0", "5.2.0"): "5.2.0",
+        ("6.4.0", "5.3.1"): "5.3.1",
+        ("6.10.0", "5.10.0"): "5.4.0",
+    }
+
+    def getCpdOperatorVersion(self, cpd: dict) -> Optional[str]:
+        """Determine the version of the cpd-platform operator for the given Ibmcpd instance.
+
+        Tried in order: the operator CSV (OLM installs), Ibmcpd.status.controlPlaneOperatorVersion,
+        and the olm-utils-cm ConfigMap written by the Ansible role.
+
+        Args:
+            cpd (dict): The Ibmcpd resource.
+
+        Returns:
+            Optional[str]: The operator version (e.g. "6.10.0"), or None if it could not be determined.
+        """
+        namespace = cpd["metadata"]["namespace"]
+
+        try:
+            csvAPI = self.dynamicClient.resources.get(api_version="operators.coreos.com/v1alpha1", kind="ClusterServiceVersion")
+            for csv in csvAPI.get(namespace="ibm-cpd-operators").to_dict()["items"]:
+                if csv["metadata"].get("name", "").startswith("cpd-platform-operator"):
+                    return csv["spec"]["version"]
+        except Exception as e:
+            logger.debug(f"Unable to read cpd-platform operator CSV: {e}")
+
+        try:
+            match = re.search(r"operator (\d+\.\d+\.\d+)", cpd["status"]["controlPlaneOperatorVersion"])
+            if match:
+                return match.group(1)
+        except Exception as e:
+            logger.debug(f"Unable to read Ibmcpd controlPlaneOperatorVersion: {e}")
+
+        try:
+            cmAPI = self.dynamicClient.resources.get(api_version="v1", kind="ConfigMap")
+            cm = cmAPI.get(name="olm-utils-cm", namespace=namespace).to_dict()
+            releaseMeta = yaml.safe_load(cm["data"]["release_components_meta"])
+            return str(releaseMeta["cpd_platform"]["csv_version"])
+        except Exception as e:
+            logger.debug(f"Unable to read cpd_platform csv_version from olm-utils-cm: {e}")
+
+        return None
+
     def detectCP4D(self) -> DetectResult:
         """Detect IBM Cloud Pak for Data and set cp4d_update and related params.
 
@@ -884,6 +935,25 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
                     message=f"Standalone Cloud Pak for Data {cpdInstanceVersion} in namespace {cpdInstanceNamespace} will NOT be updated",
                 )
 
+            # Ibmcpd.spec.version is not always the product version, resolve it using the operator version
+            cpdCrVersion = cpdInstanceVersion
+            cpdOperatorVersion = self.getCpdOperatorVersion(cpds[0])
+            if cpdOperatorVersion is not None:
+                cpdInstanceVersion = self._CPD_PRODUCT_VERSIONS.get((cpdOperatorVersion, cpdCrVersion))
+                if cpdInstanceVersion is None:
+                    return DetectResult(
+                        ok=False,
+                        message=(
+                            f"Unable to determine the installed Cloud Pak for Data version: operator version {cpdOperatorVersion} "
+                            f"and instance version {cpdCrVersion} do not match any known release\n\nContact IBM support for assistance"
+                        ),
+                    )
+            elif cpdCrVersion in {cr for (_, cr), product in self._CPD_PRODUCT_VERSIONS.items() if cr != product}:
+                return DetectResult(
+                    ok=False,
+                    message=f"Unable to determine the installed Cloud Pak for Data version (instance version {cpdCrVersion})\n\nContact IBM support for assistance",
+                )
+
             if cpdInstanceVersion == cpdTargetVersion:
                 return DetectResult(
                     ok=True, message=f"IBM Cloud Pak for Data ({cpdInstanceNamespace}) is already at the target version {cpdTargetVersion}, no update required"
@@ -909,7 +979,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
                     ),
                 )
 
-            if cpdInstanceVersion < cpdTargetVersion:
+            if not isVersionEqualOrAfter(cpdTargetVersion, cpdInstanceVersion):
                 # We have to update CP4D
                 currentCpdVersionMajorMinor = f"{cpdInstanceVersion.split('.')[0]}.{cpdInstanceVersion.split('.')[1]}"
                 targetCpdVersionMajorMinor = f"{cpdTargetVersion.split('.')[0]}.{cpdTargetVersion.split('.')[1]}"
