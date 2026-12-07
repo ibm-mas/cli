@@ -330,7 +330,7 @@ docker run -ti --rm -v $LOCAL_DIR:/mnt/registry \
 ```
 
 !!! note
-    [Mirror Red Hat images](https://ibm-mas.github.io/cli/commands/mirror-redhat-images) to install required Red Hat dependencies (DRO, Cert Manager, and Grafana) needed for MAS installation. Missing this step will result in installation failures.
+    [Mirror Red Hat images](https://ibm-mas.github.io/cli/guides/mirror-redhat-images) to install required Red Hat dependencies (DRO, Cert Manager, and Grafana) needed for MAS installation. Missing this step will result in installation failures.
 
 
 Advanced Options

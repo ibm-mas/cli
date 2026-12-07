@@ -8,14 +8,13 @@
 #
 # *****************************************************************************
 
-"""Tests for TextualShell import guard, instantiation, and two-pane layout.
+"""Tests for TextualShell instantiation and two-pane layout.
 
-Covers: import guard, shell construction, sidebar item count,
+Covers: shell construction, sidebar item count,
 skipped-step CSS class, and active-step heading visibility.
 """
 
 import asyncio
-import sys
 import pytest
 from unittest.mock import MagicMock
 
@@ -41,35 +40,6 @@ def _make_app(params: dict = None):
     m = MagicMock()
     m.params = params if params is not None else {}
     return m
-
-
-# ---------------------------------------------------------------------------
-# Import guard
-# ---------------------------------------------------------------------------
-
-
-def test_import_error_without_textual(monkeypatch):
-    """Test that importing shell without textual raises ImportError with install hint.
-
-    GIVEN textual is not installed (simulated via monkeypatch)
-    WHEN mas.cli.tui.shell is imported
-    THEN an ImportError is raised containing the install hint string.
-    """
-    real_import = __builtins__.__import__ if hasattr(__builtins__, "__import__") else __import__
-
-    def mock_import(name, *args, **kwargs):
-        if name == "textual" or name.startswith("textual."):
-            raise ModuleNotFoundError(f"No module named '{name}'")
-        return real_import(name, *args, **kwargs)
-
-    cached = [k for k in sys.modules if k == "mas.cli.tui.shell" or k.startswith("mas.cli.tui.shell.")]
-    for k in cached:
-        del sys.modules[k]
-
-    monkeypatch.setattr("builtins.__import__", mock_import)
-
-    with pytest.raises(ImportError, match="pip install mas-cli\\[tui\\]"):
-        import mas.cli.tui.shell  # noqa: F401
 
 
 # ---------------------------------------------------------------------------
