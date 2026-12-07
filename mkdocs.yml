@@ -23,6 +23,7 @@ nav:
       - "Uninstall": guides/uninstall.md
       - "Pre-Install RBAC": guides/pre-install.md
       - "Configure MCPI": guides/configure-mcpi.md
+      - "GitOps Bootstrap": commands/gitops-bootstrap.md
       - "OIDC Config Tool": guides/configtool-oidc.md
       - "AI Service Install": guides/aiservice-install.md
   - "Update and Upgrade":
