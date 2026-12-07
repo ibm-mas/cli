@@ -72,6 +72,3 @@ pytest.log
 /.bob/.bob-errors
 /.mkdocs_cache
 /.claude/scratch
-
-# GitHub App private keys must never be committed
-github-app-private-key.pem
