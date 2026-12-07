@@ -36,6 +36,7 @@ def _mock_args(next_channel):
     args.storage_class_rwx = None
     args.image_pull_policy = None
     args.olm_approval_timeout = None
+    args.service_account = None
     return args
 
 
