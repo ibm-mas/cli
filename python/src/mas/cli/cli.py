@@ -290,7 +290,11 @@ class BaseApp(PrintMixin, PromptMixin):
         Returns:
             str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
         """
-        containerDir = path.join(CONTAINER_RBAC_BASE_DIR, action)
+        containerDirMap = {
+            "install": CONTAINER_INSTALL_RBAC_DIR,
+            "upgrade": CONTAINER_UPGRADE_RBAC_DIR,
+        }
+        containerDir = containerDirMap.get(action, path.join(CONTAINER_RBAC_BASE_DIR, action))
         candidates = [path.join(self.cliRootDir, "rbac", action), containerDir]
         for candidate in candidates:
             if path.isfile(path.join(candidate, "kustomization.yaml")):
