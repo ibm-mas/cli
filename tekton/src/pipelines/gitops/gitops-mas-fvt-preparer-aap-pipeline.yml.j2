@@ -168,6 +168,10 @@ spec:
     - name: ldap_certificate_file_encoded
       type: string
       default: ""
+    - name: aap_job
+      type: string
+      default: "MAS FVT Preparer"
+      description: "Name (or numeric ID) of the AWX/AAP job template. An empty value selects 'MAS FVT Preparer'"
 
   tasks:
     - name: mas-launchfvt-aap
@@ -302,6 +306,8 @@ spec:
           value: $(params.standalone_sls_service)
         - name: ldap_certificate_file_encoded
           value: $(params.ldap_certificate_file_encoded)
+        - name: aap_job
+          value: $(params.aap_job)
       taskRef:
         kind: Task
         name: gitops-mas-fvt-preparer-aap

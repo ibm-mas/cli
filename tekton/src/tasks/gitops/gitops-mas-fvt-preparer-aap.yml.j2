@@ -342,6 +342,7 @@ spec:
         - |-
           # Fail early, before anything is launched, if AAP is not reachable, the token is not valid
           # or the job template does not exist
+          AAP_JOB="${AAP_JOB:-MAS FVT Preparer}"
           mas gitops-invoke-aap --job "$AAP_JOB" --check
       command:
         - /bin/bash
@@ -352,6 +353,8 @@ spec:
       args:
         - |-
           set -o pipefail
+
+          AAP_JOB="${AAP_JOB:-MAS FVT Preparer}"
 
           # Send the task parameters to the job as extra vars (lower case name of the environment variable)
           # plus k8s_cluster_name, which is the cluster name the cluster login of the job expects
