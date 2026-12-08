@@ -129,6 +129,9 @@ function gitops_deprovision_aiservice_tenant_noninteractive() {
       esac
   done
 
+  # An empty value (e.g. --delete-secrets "" from an unset pipeline param) must behave like the default
+  export DELETE_SECRETS=${DELETE_SECRETS:-"true"}
+
   [[ -z "$GITOPS_WORKING_DIR" ]] && gitops_deprovision_aiservice_tenant_help "GITOPS_WORKING_DIR is not set"
   [[ -z "$ACCOUNT_ID" ]] && gitops_deprovision_aiservice_tenant_help "ACCOUNT_ID is not set"
   [[ -z "$CLUSTER_ID" ]] && gitops_deprovision_aiservice_tenant_help "CLUSTER_ID is not set"

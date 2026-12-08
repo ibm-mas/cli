@@ -81,7 +81,7 @@ spec:
         --github-org "$GITHUB_ORG" \
         --github-repo "$GITHUB_REPO" \
         --git-branch "$GIT_BRANCH" \
-        --delete-secrets "$DELETE_SECRETS"
+        --delete-secrets "${DELETE_SECRETS:-true}"
 
         exit $?
       command:
