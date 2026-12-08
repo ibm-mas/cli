@@ -1,0 +1,32 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-user
+  namespace: mas-{{ mas_instance_id }}-pipelines
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:uninstall-user
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-uninstall-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-user
+  namespace: mas-{{ mas_instance_id }}-pipelines
+rules:
+  # MAS uninstall creates Pipelines, Tasks, and PipelineRuns
+  - apiGroups:
+      - tekton.dev
+    resources:
+      - pipelines
+      - pipelineruns
+      - tasks
+    verbs:
+      - get
+      - create
+      - patch

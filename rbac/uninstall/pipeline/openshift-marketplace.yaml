@@ -1,0 +1,31 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline:openshift-marketplace
+  namespace: openshift-marketplace
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline:openshift-marketplace
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-uninstall-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline:openshift-marketplace
+  namespace: openshift-marketplace
+rules:
+  # Pipeline will get and delete the IBM operator catalog source
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - catalogsources
+    verbs:
+      - get
+      - delete
+    resourceNames:
+      - ibm-operator-catalog

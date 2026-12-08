@@ -15,7 +15,7 @@ from halo import Halo
 from prompt_toolkit import print_formatted_text, HTML
 from prompt_toolkit.completion import WordCompleter
 
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+from kubernetes.dynamic.exceptions import ForbiddenError, NotFoundError, ResourceNotFoundError
 
 from ..cli import BaseApp
 from ..validators import InstanceIDValidator
@@ -36,6 +36,7 @@ class UninstallApp(BaseApp):
         args = uninstallArgParser.parse_args(args=argv)
         instanceId = args.mas_instance_id
         droNamespace = args.dro_namespace
+        serviceAccountName = args.service_account_name
         self.noConfirm = args.no_confirm
 
         # Set image_pull_policy if provided
@@ -149,9 +150,14 @@ class UninstallApp(BaseApp):
         except NotFoundError:
             print()
             # ibm cert manager not found, proceed with default redhat.
+        except ForbiddenError:
+            # Minimal RBAC users are not permitted to look in ibm-common-services, proceed with default redhat.
+            logger.debug("Not permitted to look for IBM Cert-Manager in ibm-common-services, proceed with default redhat")
 
         self.printH1("Review Settings")
         self.printSummary("Instance ID", instanceId)
+        if serviceAccountName:
+            self.printSummary("Service Account", serviceAccountName)
         self.printSummary("Uninstall Cert-Manager", f"{uninstallCertManager} ({certManagerProvider})")
         self.printSummary("Uninstall Grafana", uninstallGrafana)
         self.printSummary("Uninstall IBM Operator Catalog", uninstallIBMCatalog)
@@ -195,6 +201,7 @@ class UninstallApp(BaseApp):
                     uninstallMongoDb=uninstallMongoDb,
                     uninstallSLS=uninstallSLS,
                     droNamespace=droNamespace,
+                    serviceAccountName=serviceAccountName,
                 )
                 if pipelineURL is not None:
                     h.stop_and_persist(symbol=self.successIcon, text=f"PipelineRun for {instanceId} uninstall submitted")

@@ -1,0 +1,70 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline:redhat-marketplace
+  namespace: redhat-marketplace
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline:redhat-marketplace
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-uninstall-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline:redhat-marketplace
+  namespace: redhat-marketplace
+rules:
+  # DRO installs in this namespace (for some reason)
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - delete
+  # The CSVs are deleted using label selectors with no name, which the API treats as a collection delete
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - clusterserviceversions
+    verbs:
+      - get
+      - list
+      - delete
+      - deletecollection
+  - apiGroups:
+      - marketplace.redhat.com
+    resources:
+      - marketplaceconfigs
+      - meterbases
+      - datareporterconfigs
+    verbs:
+      - get
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - delete
+    resourceNames:
+      - redhat-marketplace-pull-secret
+      - ibm-data-reporter-operator-api-token
+  - apiGroups:
+      - ""
+    resources:
+      - persistentvolumeclaims
+    verbs:
+      - get
+      - delete
+    resourceNames:
+      - rhm-data-service-rhm-data-service-0
+      - rhm-data-service-rhm-data-service-1
+      - rhm-data-service-rhm-data-service-2

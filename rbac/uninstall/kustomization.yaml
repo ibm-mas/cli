@@ -1,0 +1,23 @@
+
+resources:
+  # Uninstall User
+  - user/clusterrole.yaml
+  - user/mas-x-core.yaml
+  - user/mas-x-pipelines.yaml
+  - user/openshift-console.yaml
+  - user/openshift-pipelines.yaml
+  - user/serviceaccount.yaml
+  # Uninstall Pipeline RBAC
+  - pipeline/clusterrole.yaml
+  - pipeline/grafana.yaml
+  - pipeline/grafana5.yaml
+  - pipeline/ibm-common-services.yaml
+  - pipeline/ibm-sls.yaml
+  - pipeline/mas-x-app.yaml
+  - pipeline/mas-x-core.yaml
+  - pipeline/mas-x-pipelines.yaml
+  - pipeline/mongoce.yaml
+  - pipeline/openshift-marketplace.yaml
+  - pipeline/redhat-marketplace.yaml
+  - pipeline/scc.yaml
+  - pipeline/serviceaccount.yaml
