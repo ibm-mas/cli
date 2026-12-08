@@ -719,8 +719,7 @@ function mirror_push_to_secondary_remote() {
 #   GITHUB_APP_ID           - the numeric App ID
 #   GITHUB_APP_PRIVATE_KEY  - the App private key, either PEM or base64 encoded PEM
 # The API base is https://<host>/api/v3 for GitHub Enterprise Server (e.g. github.ibm.com) and https://api.<host>
-# for GitHub Enterprise Cloud with data residency (e.g. ibm.ghe.com). A GitHub App belongs to one GitHub instance,
-# so the mirror (GHEC) uses its own App: GHC_GITHUB_APP_ID and GHC_GITHUB_APP_PRIVATE_KEY
+# for GitHub Enterprise Cloud (e.g. ibm.ghe.com). (GHEC) uses its own App: GHC_GITHUB_APP_ID and GHC_GITHUB_APP_PRIVATE_KEY
 # Installation tokens are cached per repo in a file, and renewed when they are close to expiring
 GITHUB_APP_TOKEN_CACHE_DIR="${GITHUB_APP_TOKEN_CACHE_DIR:-/tmp/github-app-tokens}"
 
