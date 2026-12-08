@@ -17,7 +17,7 @@ authors = [
 ]
 urls = { Homepage = "https://github.com/ibm-mas/cli" }
 dependencies = [
-  "mas-devops >= 9.0.0",
+  "mas-devops >= 12.5.0",
   "alive-progress",
   "halo",
   "prompt_toolkit",
@@ -25,6 +25,8 @@ dependencies = [
   "tabulate",
   "prettytable",
   "jsonpath-ng",
+  "textual",
+  "pyperclip",
 ]
 classifiers = [
   "Development Status :: 4 - Beta",
@@ -67,9 +69,15 @@ namespaces = true
   "templates/pod-templates/best-effort/*.yml",
   "templates/pod-templates/guaranteed/*.yml",
   "templates/pod-templates/saas-essentials/*.yml",
+  "rbac/preinstall/**/*.yml",
+  "rbac/preinstall/**/*.yaml",
+  "rbac/preinstall/SOURCE.json",
 ]
 "mas.cli.must_gather.web_viewer" = [
   "templates/*.html",
+]
+"mas.cli.tui" = [
+  "styles/*.tcss",
 ]
 
 [tool.setuptools.dynamic]
