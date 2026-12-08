@@ -18,6 +18,16 @@ metadata:
   name: mas:{{ mas_instance_id }}:upgrade-user
 rules:
 
+  # The CLI will inspect the "version" clusterversion to validate MAS/OCP version compatibility
+  - apiGroups:
+      - config.openshift.io
+    resources:
+      - clusterversions
+    verbs:
+      - get
+    resourceNames:
+      - version
+
   # The CLI will inspect the cluster nodes to automatically determine the target architecture
   - apiGroups:
       - ""
@@ -55,6 +65,7 @@ rules:
       - imagecontentsourcepolicies
     verbs:
       - get
+      - list
     resourceNames:
       - ibm-mas-and-dependencies
   - apiGroups:
@@ -70,6 +81,15 @@ rules:
       - storage.k8s.io
     resources:
       - storageclasses
+    verbs:
+      - get
+      - list
+
+  # The CLI inspects subscriptions to detect the aggregate OLM install plan approval mode (Automatic vs Manual)
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
     verbs:
       - get
       - list
