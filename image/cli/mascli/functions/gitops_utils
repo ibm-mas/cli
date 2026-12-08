@@ -671,7 +671,7 @@ function mirror_push_to_secondary_remote() {
     echo "$(logts) git pull --rebase ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
     echo "-------------------------------------------------"
     if git -C "${MIRROR_REPO_DIR}" ls-remote --exit-code --heads "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" > /dev/null 2>&1; then
-      # Mask the PAT / token in any git output
+      # Mask the PAT token in any git output
       git -C "${MIRROR_REPO_DIR}" pull --rebase "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" 2>&1 | sed "s/${MIRROR_SECRET}/****/g"
       if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
         echo "$(logts) mirror: pull --rebase failed, aborting rebase"
@@ -836,8 +836,7 @@ function github_refresh_origin_token() {
   git -C "${REPO_DIR}" remote set-url origin "https://${CREDENTIALS}@${HOST}/${ORG}/${REPO}.git"
 }
 
-# Logs which credential the origin remote of a clone will push with, without printing the secret
-# usage: github_log_push_auth LOCAL_REPO_DIR
+# Logs which credential the origin remote of a clone will push with
 function github_log_push_auth() {
   local ORIGIN_URL=$(git -C "$1" remote get-url origin 2> /dev/null)
   if [[ "${ORIGIN_URL}" == https://x-access-token:* ]]; then
@@ -851,8 +850,6 @@ function github_log_push_auth() {
 
 # Prints the token for GitHub REST API calls against the repo: a GitHub App installation token if
 # GITHUB_APP_ID/GITHUB_APP_PRIVATE_KEY are set, otherwise the GITHUB_PAT. Prints nothing if no token is available.
-# Cheap to call per request, installation tokens are cached and renewed shortly before they expire
-# usage: github_api_token GITHUB_HOST GITHUB_ORG GITHUB_REPO
 function github_api_token() {
   if github_app_enabled; then
     github_app_get_token "$1" "$2" "$3"
