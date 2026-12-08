@@ -67,13 +67,15 @@ Not all functions supported in the container image are available in the standalo
 | [must-gather](guides/must-gather.md)                                |    ✅    |   ✅  |
 | [backup](guides/backup.md)                                          |    ✅    |   ✅  |
 | [restore](guides/restore.md)                                        |    ✅    |   ✅  |
-| [mirror](guides/image-mirroring.md)                                 |    ✅    |   ✅  |
-| [mirror-images](guides/image-mirroring.md) (deprecated)             |    ✅    |   ❌  |
-| [mirror-redhat-images](commands/mirror-redhat-images.md)            |    ✅    |   ❌  |
+| [mirror](guides/mirroring-v2.md)                                 |    ✅    |   ✅  |
+| [pre-install](guides/pre-install.md)                              |    ✅    |   ✅  |
+| [configure-mcpi](guides/configure-mcpi.md)                        |    ✅    |   ✅  |
+| [mirror-redhat-images](guides/mirror-redhat-images.md)            |    ✅    |   ❌  |
 | [configure-airgap](guides/configure-airgap.md)                      |    ✅    |   ❌  |
 | [setup-registry](guides/private-registry.md#registry-removal)       |    ✅    |   ❌  |
 | [teardown-registry](guides/private-registry.md#registry-deployment) |    ✅    |   ❌  |
-| [configtool-oidc](commands/configtool-oidc.md)                      |    ✅    |   ❌  |
+| [configtool-oidc](guides/configtool-oidc.md)                      |    ✅    |   ❌  |
 | [provision-aws](guides/provision-aws.md)                            |    ✅    |   ❌  |
 | [provision-fyre](guides/provision-fyre.md)                          |    ✅    |   ❌  |
 | [provision-roks](guides/provision-roks.md)                          |    ✅    |   ❌  |
+| [provision-rosa](guides/provision-rosa.md)                          |    ✅    |   ❌  |
