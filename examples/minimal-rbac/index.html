@@ -165,7 +165,7 @@
 
     
       
-  <cds-side-nav-menu-item href="../../commands/mirror-redhat-images/">
+  <cds-side-nav-menu-item href="../../guides/mirror-redhat-images/">
     Image Mirroring (Red Hat)
   </cds-side-nav-menu-item>
 
@@ -195,13 +195,19 @@
 
     
       
-  <cds-side-nav-menu-item href="../../commands/configure-mcpi/">
+  <cds-side-nav-menu-item href="../../guides/pre-install/">
+    Pre-Install RBAC
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../../guides/configure-mcpi/">
     Configure MCPI
   </cds-side-nav-menu-item>
 
     
       
-  <cds-side-nav-menu-item href="../../commands/configtool-oidc/">
+  <cds-side-nav-menu-item href="../../guides/configtool-oidc/">
     OIDC Config Tool
   </cds-side-nav-menu-item>
 
@@ -255,7 +261,7 @@
   <cds-side-nav-menu title="Troubleshooting">
     
       
-  <cds-side-nav-menu-item href="../../commands/debug/">
+  <cds-side-nav-menu-item href="../../guides/debug/">
     Debug
   </cds-side-nav-menu-item>
 
@@ -406,36 +412,65 @@
             
             <h1 id="minimal-rbac-for-mas">Minimal RBAC for MAS<a class="headerlink" href="#minimal-rbac-for-mas" title="Permanent link">¶</a></h1>
 <h2 id="disclaimer">Disclaimer<a class="headerlink" href="#disclaimer" title="Permanent link">¶</a></h2>
-<p>This is a work in progress, for more information see the following issues:</p>
+<p>Minimal RBAC support is being expanded to cover more MAS CLI operations. This page currently documents minimal RBAC for <code>mas install</code>; guidance for update and upgrade will be added as that work is completed:</p>
 <ul>
-<li><a href="https://github.com/ibm-mas/cli/issues/1471">#1471 Provide minimal RBAC for full MAS install</a></li>
-<li><a href="https://github.com/ibm-mas/cli/issues/1472">#1472 Create minimal RBAC for update</a></li>
-<li><a href="https://github.com/ibm-mas/cli/issues/1473">#1473 Create minimal RBAC for upgrade</a></li>
+<li><a href="https://github.com/ibm-mas/cli/issues/1472">#1472 Create minimal RBAC for update</a> — in progress</li>
+<li><a href="https://github.com/ibm-mas/cli/issues/1473">#1473 Create minimal RBAC for upgrade</a> — in progress</li>
 </ul>
 <h2 id="introduction">Introduction<a class="headerlink" href="#introduction" title="Permanent link">¶</a></h2>
 <p>By default the MAS CLI is expected to be ran with the <strong>cluster-admin</strong> ClusterRole, and the pipelines it launches will run under an automatically created service account that is granted the same ClusterRole.</p>
-<p>Some customers may wish to work with MAS under a more restricted access level, to achieve this the CLI supports an optional <code>--service-account</code> parameter denoting the service account to use instead of creating one and assigning it cluster-admin permissions.</p>
+<p>Some customers may wish to work with MAS under a more restricted access level. To achieve this, the CLI supports an optional <code>--service-account</code> parameter denoting the service account to use instead of creating one and assigning it cluster-admin permissions.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">¶</a></h2>
-<p>The minimal permissions required to run <code>mas install</code> are captured in the <a href="https://github.com/ibm-mas/cli/tree/master/rbac/install">/rbac/install</a> under separate <strong>user</strong> and <strong>pipeline</strong> folders.  The RBAC definitions here can be used as a starting point to build the exact permissions user, and service account you wish to run the install with or can be used as-is.</p>
+<p>The minimal permissions required to run <code>mas install</code> are captured in the <a href="https://github.com/ibm-mas/cli/tree/master/rbac/install">/rbac/install</a> under separate <strong>user</strong> and <strong>pipeline</strong> folders. The RBAC definitions here can be used as a starting point to build the exact permissions for the user and service account you wish to run the install with, or can be used as-is.</p>
 <p>When used as-is they will result in two service accounts being created:</p>
 <ul>
 <li><code>mas-{{mas_instance_id}}-user</code></li>
 <li><code>mas-{{mas_instance_id}}-pipeline</code></li>
 </ul>
-<p>The <strong>user account</strong> provices the minimum permissions to successfully run the <code>mas install</code> command.  The <strong>pipeline account</strong> provides the exact permissions required by the pipeline that will be started on the cluster to perform the install.</p>
+<p>The <strong>user account</strong> provides the minimum permissions to successfully run the <code>mas install</code> command. The <strong>pipeline account</strong> provides the exact permissions required by the pipeline that will be started on the cluster to perform the install.</p>
 <p>All <strong>Roles</strong>, <strong>RoleBindings</strong>, <strong>ClusterRoles</strong>, and <strong>ClusterRoleBindings</strong> are prefixed <code>mas:{{mas_instance_id}}:install-pipeline</code> or <code>mas:{{mas_instance_id}}:install-user</code>.</p>
 <div class="admonition important">
 <p class="admonition-title">Important</p>
-<p>The RBAC definitions here are only sufficient to install MAS Core Platform &amp; it's dependencies, we are actively working on expanding this to cover the entire suite and all dependencies.</p>
+<p>The current minimal install RBAC supports only the default namespaces for MAS and its dependencies. Do not specify custom namespaces for dependencies when using this mode. If your installation requires custom dependency namespaces, use the standard install RBAC setup instead.</p>
 </div>
-<p>To directly use these definitions you will want to use <strong>kustomize</strong> and <strong><a href="https://github.com/kpfleming/jinjanator">jinja</a></strong>, following the steps below.  Note the <code>--service-account</code> flag passed to the CLI to inform it not to set up the default pipeline RBAC:</p>
-<pre><code class="language-bash">MAS_INSTANCE_ID=dev1
+<h3 id="use-mas-setup-rbac-to-apply-minimal-rbac">Use <code>mas setup-rbac</code> to apply minimal RBAC<a class="headerlink" href="#use-mas-setup-rbac-to-apply-minimal-rbac" title="Permanent link">¶</a></h3>
+<p>The <code>mas setup-rbac</code> command creates the minimal install RBAC resources for a MAS instance. Run it as a cluster administrator. Replace <code>{{mas_instance_id}}</code> in the examples with your MAS instance ID:</p>
+<pre><code class="language-bash">oc login --token &lt;cluster-admin-token&gt; --server https://myocp.net
+mas setup-rbac --mas-instance-id {{mas_instance_id}}
+</code></pre>
+<p>The command creates these service accounts in the <code>mas-{{mas_instance_id}}-pipelines</code> namespace:</p>
+<ul>
+<li><code>mas-{{mas_instance_id}}-install-user</code> — use this account to run <code>mas install</code>.</li>
+<li><code>mas-{{mas_instance_id}}-install-pipeline</code> — used by the install pipeline; pass it to <code>mas install</code> with <code>--service-account</code>.</li>
+</ul>
+<p>If the installation includes AI Service, prepare its RBAC as well by passing its instance ID:</p>
+<pre><code class="language-bash">mas setup-rbac --mas-instance-id {{mas_instance_id}} --aiservice-instance-id {{aiservice_instance_id}}
+</code></pre>
+<p><strong>Note:</strong> Use the same AI Service instance ID for <code>--aiservice-instance-id</code> when running <code>mas install</code>.</p>
+<p>After RBAC is prepared, log in as the install user service account and run <code>mas install</code>. Include the other options required for your environment, such as catalog version, entitlement key, storage classes, and license:</p>
+<pre><code class="language-bash">oc login --token &lt;install-user-token&gt; --server https://myocp.net
+
+mas install \
+  --mas-instance-id {{mas_instance_id}} \
+  --mas-workspace-id masdev \
+  --mas-workspace-name Workspace \
+  --accept-license \
+  --service-account mas-{{mas_instance_id}}-install-pipeline
+</code></pre>
+<p>Keep the MAS instance ID consistent between <code>mas setup-rbac</code> and <code>mas install</code>. The installer's token is for <code>mas-{{mas_instance_id}}-install-user</code>; <code>--service-account</code> identifies the pipeline account created by the setup command. Run <code>mas setup-rbac --help</code> for all available options.</p>
+<h3 id="apply-the-rbac-manifests-manually">Apply the RBAC manifests manually<a class="headerlink" href="#apply-the-rbac-manifests-manually" title="Permanent link">¶</a></h3>
+<p>To directly use these definitions you will want to use <strong>kustomize</strong> and <strong><a href="https://github.com/kpfleming/jinjanator">jinja</a></strong>, following the steps below. Note the <code>--service-account</code> flag passed to the CLI to inform it not to set up the default pipeline RBAC:</p>
+<pre><code class="language-bash">MAS_INSTANCE_ID={{mas_instance_id}}
 export SERVER=https://myocp.net
 # Install the minimal RBAC for the MAS install (as OpenShift administrator)
 oc login --token xxx --server=$SERVER
 export mas_instance_id=$MAS_INSTANCE_ID
 kustomize build rbac/install &gt; rbac-install.yaml
 jinjanate rbac-install.yaml | oc apply -f -
+
+# If installing AI Service, also apply its RBAC (as OpenShift administrator)
+export aiservice_instance_id={{aiservice_instance_id}}
+jinjanate rbac/install/pipeline/aiservice.yaml | oc apply -f -
 
 # Get the access token for the user
 export INSTALL_TOKEN=$(oc -n mas-${MAS_INSTANCE_ID}-pipelines get secret mas-${MAS_INSTANCE_ID}-install-token -o jsonpath="{.data.token}" | base64 -d)
@@ -517,6 +552,18 @@ oc auth can-i --list --as=system:serviceaccount:mas-${MAS_INSTANCE_ID}-pipelines
                 <a href="#install" class="md-toc__link" data-md-level="1">
                   Install
                 </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#use-mas-setup-rbac-to-apply-minimal-rbac" class="md-toc__link" data-md-level="2">
+                          Use mas setup-rbac to apply minimal RBAC
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#apply-the-rbac-manifests-manually" class="md-toc__link" data-md-level="2">
+                          Apply the RBAC manifests manually
+                        </a>
+                      </li>
+                  </ul>
               </li>
               <li class="md-toc__item">
                 <a href="#tip" class="md-toc__link" data-md-level="1">

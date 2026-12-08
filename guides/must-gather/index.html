@@ -165,7 +165,7 @@
 
     
       
-  <cds-side-nav-menu-item href="../../commands/mirror-redhat-images/">
+  <cds-side-nav-menu-item href="../mirror-redhat-images/">
     Image Mirroring (Red Hat)
   </cds-side-nav-menu-item>
 
@@ -195,13 +195,19 @@
 
     
       
-  <cds-side-nav-menu-item href="../../commands/configure-mcpi/">
+  <cds-side-nav-menu-item href="../pre-install/">
+    Pre-Install RBAC
+  </cds-side-nav-menu-item>
+
+    
+      
+  <cds-side-nav-menu-item href="../configure-mcpi/">
     Configure MCPI
   </cds-side-nav-menu-item>
 
     
       
-  <cds-side-nav-menu-item href="../../commands/configtool-oidc/">
+  <cds-side-nav-menu-item href="../configtool-oidc/">
     OIDC Config Tool
   </cds-side-nav-menu-item>
 
@@ -255,7 +261,7 @@
   <cds-side-nav-menu title="Troubleshooting" active="" expanded="">
     
       
-  <cds-side-nav-menu-item href="../../commands/debug/">
+  <cds-side-nav-menu-item href="../debug/">
     Debug
   </cds-side-nav-menu-item>
 
@@ -394,7 +400,13 @@
     
       <cds-select-item value="#usage_1">Usage</cds-select-item>
     
+      <cds-select-item value="#collectors">Collectors</cds-select-item>
+    
       <cds-select-item value="#content">Content</cds-select-item>
+    
+      <cds-select-item value="#web-viewer">Web viewer</cds-select-item>
+    
+      <cds-select-item value="#re-generating-summaries">Re-generating summaries</cds-select-item>
     
       <cds-select-item value="#examples">Examples</cds-select-item>
     
@@ -409,6 +421,7 @@
             <h1 id="must-gather">Must-Gather<a class="headerlink" href="#must-gather" title="Permanent link">¶</a></h1>
 <h2 id="overview">Overview<a class="headerlink" href="#overview" title="Permanent link">¶</a></h2>
 <p>The must-gather tool collects diagnostic information from IBM Maximo Application Suite (MAS) installations on OpenShift clusters. It gathers cluster resources, application configurations, logs, and other diagnostic data into a compressed archive for troubleshooting and support purposes.</p>
+<p>Each resource type is indexed as a markdown table (using the same columns <code>kubectl get</code> shows), operator reconcile logs are organized per controller instance, and summary documents plus a browser-based web viewer are generated automatically at the end of the collection.</p>
 <h2 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">¶</a></h2>
 <h2 id="usage_1">Usage<a class="headerlink" href="#usage_1" title="Permanent link">¶</a></h2>
 <pre><code class="language-bash">mas must-gather [OPTIONS]
@@ -658,96 +671,216 @@ Available collectors: ocp, db2, kafka, mongodb, cp4d, cert-manager, grafana, sls
   </tbody>
 </table>
 
+<h2 id="collectors">Collectors<a class="headerlink" href="#collectors" title="Permanent link">¶</a></h2>
+<p>Collection is organized into collectors, selected with <code>--collectors</code> (comma-separated, case-insensitive; all run by default):</p>
+<table>
+<thead>
+<tr>
+<th>Collector</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ocp</code></td>
+<td>Cluster-scoped OpenShift resources: namespaces, nodes, cluster versions, operators (CSVs, subscriptions, install plans, catalog sources), CRDs, storage classes</td>
+</tr>
+<tr>
+<td><code>db2</code></td>
+<td>Db2u clusters and supporting resources in the Db2 namespaces</td>
+</tr>
+<tr>
+<td><code>kafka</code></td>
+<td>Kafka clusters (AMQ Streams / Strimzi)</td>
+</tr>
+<tr>
+<td><code>mongodb</code></td>
+<td>MongoDBCommunity deployments</td>
+</tr>
+<tr>
+<td><code>cp4d</code></td>
+<td>Cloud Pak for Data resources</td>
+</tr>
+<tr>
+<td><code>cert-manager</code></td>
+<td>Cert-manager operator configuration and certificates (see below)</td>
+</tr>
+<tr>
+<td><code>grafana</code></td>
+<td>Grafana operator and dashboards</td>
+</tr>
+<tr>
+<td><code>sls</code></td>
+<td>IBM Suite Licensing Service (see <a href="#sls-collection">SLS Collection</a>)</td>
+</tr>
+<tr>
+<td><code>mas</code></td>
+<td>MAS Core and MAS application namespaces</td>
+</tr>
+<tr>
+<td><code>rhoai</code></td>
+<td>Red Hat OpenShift AI resources</td>
+</tr>
+<tr>
+<td><code>aiservice</code></td>
+<td>MAS AI Service instances and tenants</td>
+</tr>
+<tr>
+<td><code>lic</code></td>
+<td>IBM Licensing operators and resources</td>
+</tr>
+<tr>
+<td><code>pipelines</code></td>
+<td>OpenShift Pipelines (Tekton) resources</td>
+</tr>
+<tr>
+<td><code>amlen</code></td>
+<td>IBM Amlen messaging resources</td>
+</tr>
+</tbody>
+</table>
+<div class="admonition note">
+<p class="admonition-title">Cert-manager collection</p>
+<p>Cert-manager creates most of its resources in <strong>workload namespaces</strong> (for example <code>mas-inst1-core</code> or the SLS namespace), not in the operator namespace. The collector therefore works in two parts:</p>
+<ul>
+<li><code>CertManager</code> and <code>ClusterIssuer</code> are collected into the operator namespaces (<code>resources/cert-manager/</code> and <code>resources/cert-manager-operator/</code>)</li>
+<li><code>CertificateRequest</code>, <code>Certificate</code>, <code>Issuer</code>, <code>Order</code>, and <code>Challenge</code> are collected across <strong>all namespaces</strong> into <code>resources/_cluster/&lt;kind&gt;s/all-namespaces.yaml</code>, so workload certificates are not missed</li>
+</ul>
+</div>
 <h2 id="content">Content<a class="headerlink" href="#content" title="Permanent link">¶</a></h2>
 <pre><code>/must-gather/
-├── 20230423-204411
-│   ├── reconcile-logs
-│   │   └── mas-inst1-core
-│   │   |   ├── Suite
-│   │   |   │   └── 20230423-172432.log
-│   │   |   │   └── 20230423-204010.log
-│   │   |   ├── Workspace
-│   │   |   │   └── 20230423-113224.log
-│   │   |   └── MongoCfg
-│   │   |       └── 20230423-130043.log
-│   ├── resources
-│   │   ├── _cluster
-│   |   │   ├── clusterversions.txt
-│   |   │   ├── namespaces.txt
-│   |   │   ├── operatorconditions.txt
-│   |   │   ├── packagemanifests.txt
-│   |   │   └── storageclasses.txt
-│   │   ├── mas-inst1-core
-│   │   |   ├── clusterserviceversions
-│   │   |   │   └── &lt;contain definition of every ClusterServiceVersion in the namespace&gt;
-│   │   |   ├── configmaps
-│   │   |   │   ├── ibm-cpp-config.yaml
-│   │   |   │   └── ibm-licensing-upload-config.yaml
-│   │   |   ├── deployments
-│   │   |   │   ├── inst1-coreapi.yaml
-│   │   |   │   └── isnt2-internalapi.yaml
-│   │   |   ├── installplans
-│   │   |   │   └── &lt;contain definition of every InstallPlan in the namespace&gt;
-│   │   |   ├── jobs
-│   │   |   │   └── &lt;contain definition of every Job in the namespace&gt;
-│   │   |   ├── operatorconditions
-│   │   |   │   └── &lt;contain definition of every OperatorCondition in the namespace&gt;
-│   │   |   ├── pods
-│   │   |   │   ├── app1
-│   │   |   │   |   ├── logs
-│   │   |   │   |   |   └── inst1-coreapi-28037940-njx4_coreapi.log
-│   │   |   │   |   ├── inst1-coreapi-28037940-njx4.txt
-│   │   |   │   |   └── inst1-coreapi-28037940-njx4.yaml
-│   │   |   │   ├── app2
-│   │   |   │   └── app3
-│   │   |   ├── pvc
-│   │   |   │   └── &lt;contain definition of every PVC in the namespace&gt;
-│   │   |   ├── roles
-│   │   |   │   └── &lt;contain definition of every Role in the namespace&gt;
-│   │   |   ├── rolebindings
-│   │   |   │   └── &lt;contain definition of every RoleBinding in the namespace&gt;
-│   │   |   ├── routes
-│   │   |   │   └── &lt;contain definition of every Route in the namespace&gt;
-│   │   |   ├── secrets
-│   │   |   │   └── &lt;contain definition of every Secret in the namespace&gt;
-│   │   |   ├── serviceaccounts
-│   │   |   │   └── &lt;contain definition of every ServiceAccount in the namespace&gt;
-│   │   |   ├── services
-│   │   |   │   └── &lt;contain definition of every Service in the namespace&gt;
-│   │   |   ├── statefulsets
-│   │   |   │   └── &lt;contain definition of every StatefulSet in the namespace&gt;
-│   │   |   ├── subscriptions
-│   │   |   │   └── &lt;contain definition of every Subscription in the namespace&gt;
-│   │   |   ├── clusterserviceversions.txt
-│   │   |   ├── configmaps.txt
-│   │   |   ├── deployments.txt
-│   │   |   ├── installplans.txt
-│   │   |   ├── jobs.txt
-│   │   |   ├── operatorconditions.txt
-│   |   │   ├── pods.txt
-│   |   │   ├── pvc.txt
-│   |   │   ├── roles.txt
-│   |   │   ├── rolebindings.txt
-│   |   │   ├── routes.txt
-│   |   │   ├── secrets.txt
-│   |   │   ├── serviceaccounts.txt
-│   |   │   ├── services.txt
-│   |   │   ├── statefulsets.txt
-│   |   |   └── subscriptions.txt
-│   │   └── mas-inst1-appId
-│   │   |   └── &lt;contain must-gather from mas-inst1-appId&gt;
-│   │   ├── mas-inst2-core
-│   │   |   └── &lt;contain must-gather from mas-inst2-core&gt;
-│   │   └── mas-inst2-appId
-│   │       └── &lt;contain must-gather from mas-inst2-appId&gt;
-│   ├── cp4d.txt
-│   ├── db2u.txt
-│   ├── ibm-common-services.txt
-│   ├── mas-inst1-core.txt
-│   ├── mas-inst1-appId.txt
-│   ├── mas-inst2-core.txt
-│   ├── mas-inst2-appId.txt
-└── must-gather-20230423-204411.tgz
+├── 20230423-204411                              # Timestamped output directory
+│   ├── index.html                               # Web viewer (see "Web viewer")
+│   ├── manifest.json                            # Web viewer root manifest
+│   ├── reconcile-logs/
+│   │   └── mas-inst1-core/
+│   │       ├── suite/
+│   │       │   └── inst1/
+│   │       │       ├── 20230423-172432.log
+│   │       │       └── 20230423-204010.log
+│   │       ├── workspace/
+│   │       │   └── inst1/
+│   │       │       └── 20230423-113224.log
+│   │       └── mongocfg/
+│   │           └── inst1/
+│   │               └── 20230423-130043.log
+│   ├── licensing/
+│   │   └── mas-inst1-licensing.md               # Licensing summary
+│   ├── resources/
+│   │   ├── _cluster/                            # Cluster-scoped resources
+│   │   │   ├── clusterserviceversions.md        # One index per resource type
+│   │   │   ├── clusterversions.md
+│   │   │   ├── namespaces.md
+│   │   │   ├── nodes.md
+│   │   │   ├── subscriptions.md                 # Subscription summary
+│   │   │   ├── clusterserviceversions/
+│   │   │   │   └── &lt;one YAML definition per ClusterServiceVersion&gt;
+│   │   │   ├── certificaterequests/
+│   │   │   │   └── all-namespaces.yaml          # cert-manager, all namespaces
+│   │   │   └── ...
+│   │   ├── mas-inst1-core.json                  # Per-namespace web viewer manifest
+│   │   ├── mas-inst1-core/
+│   │   │   ├── _summary.md                      # MAS instance summary document
+│   │   │   ├── pods.md
+│   │   │   ├── secrets.md
+│   │   │   ├── deployments.md
+│   │   │   ├── deployments/
+│   │   │   │   └── &lt;one YAML definition per Deployment&gt;
+│   │   │   ├── pods/
+│   │   │   │   └── &lt;app label&gt;/                 # Pods grouped by their app label
+│   │   │   │       ├── inst1-coreapi-28037940-njx4.yaml
+│   │   │   │       └── logs/
+│   │   │   │           └── inst1-coreapi-28037940-njx4_coreapi.log
+│   │   │   └── ...
+│   │   ├── mas-inst1-manage/                    # One directory per MAS namespace
+│   │   │   └── ...
+│   │   └── &lt;dependency namespaces: db2u, ibm-common-services, ...&gt;
+└── must-gather-20230423-204411.tgz              # Compressed archive
+</code></pre>
+<h3 id="resource-indexes">Resource indexes<a class="headerlink" href="#resource-indexes" title="Permanent link">¶</a></h3>
+<p>Every resource type collected from a namespace is summarized in a markdown table at <code>resources/&lt;namespace&gt;/&lt;kind&gt;s.md</code>, next to a directory holding the full YAML definition of each resource. The table columns match what <code>kubectl get &lt;kind&gt;</code> displays: for custom resources they are taken from the CRD's <code>additionalPrinterColumns</code> (resolved via JSONPath), and built-in kinds (Pods, Services, Secrets, etc.) have equivalent fallback columns defined. The first column of each table links to the resource's YAML file.</p>
+<p><code>pods.md</code> is a special index with fixed columns — <code>NAME</code>, <code>READY</code>, <code>STATUS</code>, <code>RESTARTS</code>, and <code>LOGS</code>:</p>
+<ul>
+<li><code>NAME</code> links to the pod's YAML definition</li>
+<li><code>LOGS</code> contains one link per container, pointing at that container's collected log file</li>
+</ul>
+<p>Pods are grouped under <code>pods/&lt;app label&gt;/</code>, using the pod's <code>job-name</code> or <code>app</code> label (or a name derived from the pod name when neither is present).</p>
+<p>Resources collected across all namespaces (such as the cert-manager certificate kinds) are written as a single <code>all-namespaces.yaml</code> file instead of per-resource files.</p>
+<h3 id="reconcile-logs">Reconcile logs<a class="headerlink" href="#reconcile-logs" title="Permanent link">¶</a></h3>
+<p>Reconciliation logs are collected from the operators that manage MAS and its dependencies, and organized as <code>reconcile-logs/&lt;namespace&gt;/&lt;kind&gt;/&lt;instance&gt;/&lt;timestamp&gt;.log</code> — one file per reconciliation, with ANSI escape codes stripped and the pod-side timestamps preserved.</p>
+<p>Operators are located by label selector (primarily <code>control-plane</code>, with <code>mas.ibm.com/appType</code> for Manage/IoT sub-components):</p>
+<table>
+<thead>
+<tr>
+<th>Collected from</th>
+<th>Operators</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MAS Core (<code>mas-inst1-core</code>)</td>
+<td><code>ibm-mas</code>, <code>ibm-mas-ws</code>, <code>ibm-mas-coreidp</code>, <code>ibm-mas-addons</code>, the 11 config operators (<code>ibm-mas-cfg-*</code>: ai, app, bas, idp, mcpi, scim, jdbc, mongo, kafka, objectstorage, smtp), <code>ibm-truststore-mgr</code></td>
+</tr>
+<tr>
+<td>Manage</td>
+<td><code>ibm-mas-manage</code>, <code>entitymgr-ws-operator</code>, <code>imagestitching-entitymgr-operator</code>, <code>healthext-entitymgr-ws-operator</code>, <code>maxinstudb</code>, <code>serverBundle</code></td>
+</tr>
+<tr>
+<td>Monitor</td>
+<td><code>ibm-mas-monitor</code>, <code>entitymgr-ws-operator</code></td>
+</tr>
+<tr>
+<td>IoT</td>
+<td><code>ibm-iot-operator</code>, <code>workspace-operator</code>, and the IoT component operators (actions, auth, datapower, devops, dm, dsc, edgeconfig, fpl, guardian, mbgx, mfgx, monitor, orgmgmt, provision, registry, state, webui)</td>
+</tr>
+<tr>
+<td>Optimizer</td>
+<td><code>ibm-mas-optimizer</code> and the optimizer component operators (adminui, api, execution-service)</td>
+</tr>
+<tr>
+<td>Predict</td>
+<td><code>ibm-mas-predict</code>, <code>aiexpts-service</code>, <code>mat-service</code>, <code>predict-api</code>, <code>entitymgr-ws-operator</code></td>
+</tr>
+<tr>
+<td>Visual Inspection</td>
+<td><code>ibm-mas-visualinspection</code>, <code>gpu-operator</code></td>
+</tr>
+<tr>
+<td>Facilities</td>
+<td><code>ibm-mas-facilities</code></td>
+</tr>
+<tr>
+<td>SLS and AI Service</td>
+<td><code>controller-manager</code>, <code>ibm-truststore-mgr</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="summary-documents">Summary documents<a class="headerlink" href="#summary-documents" title="Permanent link">¶</a></h3>
+<p>At the end of a collection (and on demand, see <a href="#re-generating-summaries">Re-generating summaries</a>), the following summaries are generated from the collected files:</p>
+<ul>
+<li><code>resources/_cluster/subscriptions.md</code> — cluster-wide subscription status (catalog source, installed CSV, and health of every subscription in the must-gather)</li>
+<li><code>nodes.md</code> — node status, updated with links to the pods running on each node</li>
+<li><code>resources/mas-&lt;instance&gt;-core/_summary.md</code> — a per-instance MAS summary: version information, SSO configuration, identity provider status, licensing information, user self-registration configuration, user registry synchronization reports, critical pod health, and (when Manage is installed) server bundle and PodTemplate configuration</li>
+<li><code>licensing/mas-&lt;instance&gt;-licensing.md</code> — licensing summary per instance</li>
+</ul>
+<h2 id="web-viewer">Web viewer<a class="headerlink" href="#web-viewer" title="Permanent link">¶</a></h2>
+<p>A self-contained web viewer is generated automatically as part of every collection. The must-gather directory contains everything needed to browse it — no cluster access is required:</p>
+<ul>
+<li><code>index.html</code> — the viewer application (single-page, no external dependencies)</li>
+<li><code>manifest.json</code> — a small root manifest (version 2.0) listing the namespaces present and the files outside <code>resources/</code></li>
+<li><code>resources/&lt;namespace&gt;.json</code> — one manifest per namespace, containing that namespace's file tree. Namespace manifests are loaded on demand, which keeps large must-gathers fast to open and search</li>
+</ul>
+<p>The viewer provides file-tree navigation, markdown/YAML/log rendering, search across the archive, and deep-linking — the URL identifies the file being viewed, so a link to a specific resource can be bookmarked or shared.</p>
+<p>To view a must-gather, serve its directory over HTTP:</p>
+<pre><code class="language-bash">mas-cli must-gather serve --dir /mnt/home/must-gather/20230423-204411
+</code></pre>
+<p>The server listens on port 8000 by default (<code>--port</code> to change it) and serves YAML and log files as plain text.</p>
+<p>If the viewer files are missing or you want to regenerate them (for example after adding files to the directory), use the module-level generate command; <code>--skip-manifest</code> reuses the existing manifest and only refreshes <code>index.html</code>:</p>
+<pre><code class="language-bash">python -m mas.cli.must_gather.web_viewer generate --dir /mnt/home/must-gather/20230423-204411
+</code></pre>
+<h2 id="re-generating-summaries">Re-generating summaries<a class="headerlink" href="#re-generating-summaries" title="Permanent link">¶</a></h2>
+<p>Summaries can be regenerated for an existing must-gather directory without connecting to a cluster — for example after a newer CLI release adds summary content the original collection did not generate:</p>
+<pre><code class="language-bash">mas-cli must-gather summarize --dir /mnt/home/must-gather/20230423-204411
 </code></pre>
 <h2 id="examples">Examples<a class="headerlink" href="#examples" title="Permanent link">¶</a></h2>
 <h3 id="basic-collection">Basic Collection<a class="headerlink" href="#basic-collection" title="Permanent link">¶</a></h3>
@@ -797,15 +930,15 @@ uvx mas-cli must-gather -d /mnt/home/must-gather --collectors sls --sls-namespac
 <pre><code class="language-bash">docker run --rm -v /~:/mnt/home:z quay.io/ibmmas/cli /bin/bash -c "oc login --token=sha256~XFnSk...fc8U --server=https://api.&lt;openshift domain&gt;:6443/ --insecure-skip-tls-verify; mas must-gather -d /mnt/home/must-gather"
 </code></pre>
 <p>Or using Podman:</p>
-<p>```bash
-podman run --rm -v /data:/mnt/home:z quay.io/ibmmas/cli /bin/bash -c "oc login --token=sha256~XFnSk...fc8U --server=https://api.<openshift domain="">:6443/ --insecure-skip-tls-verify; mas must-gather -d /mnt/home/must-gather"</openshift></p>
+<pre><code class="language-bash">podman run --rm -v /data:/mnt/home:z quay.io/ibmmas/cli /bin/bash -c "oc login --token=sha256~XFnSk...fc8U --server=https://api.&lt;openshift domain&gt;:6443/ --insecure-skip-tls-verify; mas must-gather -d /mnt/home/must-gather"
+</code></pre>
             
           </div>
 
           <!-- Navigation footer (prev/next) -->
 <nav class="md-footer-nav" aria-label="Footer navigation">
   <div class="md-footer-nav__inner">
-    <a href="../../commands/debug/" class="md-footer-nav__link md-footer-nav__link--prev" rel="prev">
+    <a href="../debug/" class="md-footer-nav__link md-footer-nav__link--prev" rel="prev">
       <div class="md-footer-nav__direction">
         <svg class="md-footer-nav__icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
           <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"></path>
@@ -898,8 +1031,40 @@ podman run --rm -v /data:/mnt/home:z quay.io/ibmmas/cli /bin/bash -c "oc login -
                   </ul>
               </li>
               <li class="md-toc__item">
+                <a href="#collectors" class="md-toc__link" data-md-level="1">
+                  Collectors
+                </a>
+              </li>
+              <li class="md-toc__item">
                 <a href="#content" class="md-toc__link" data-md-level="1">
                   Content
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#resource-indexes" class="md-toc__link" data-md-level="2">
+                          Resource indexes
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#reconcile-logs" class="md-toc__link" data-md-level="2">
+                          Reconcile logs
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#summary-documents" class="md-toc__link" data-md-level="2">
+                          Summary documents
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#web-viewer" class="md-toc__link" data-md-level="1">
+                  Web viewer
+                </a>
+              </li>
+              <li class="md-toc__item">
+                <a href="#re-generating-summaries" class="md-toc__link" data-md-level="1">
+                  Re-generating summaries
                 </a>
               </li>
               <li class="md-toc__item">
