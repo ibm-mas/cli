@@ -30,6 +30,13 @@ targetArgGroup = setupRBACArgParser.add_argument_group("Target Cluster Arguments
 
 targetArgGroup.add_argument("-i", "--mas-instance-id", dest="mas_instance_id", required=True, help="The MAS Instance ID to prepare RBAC for")
 targetArgGroup.add_argument(
+    "-a",
+    "--aiservice-instance-id",
+    dest="aiservice_instance_id",
+    required=False,
+    help="Also prepare RBAC for installing AI Service with this instance ID (use the same value as 'mas install --aiservice-instance-id')",
+)
+targetArgGroup.add_argument(
     "--action",
     dest="action",
     required=False,
@@ -37,7 +44,6 @@ targetArgGroup.add_argument(
     default="install",
     help="The MAS command to create the RBAC resources for (default: install)",
 )
-
 otherArgGroup = setupRBACArgParser.add_argument_group("More", "Additional options for setup-rbac.")
 
 otherArgGroup.add_argument("--no-confirm", required=False, action="store_true", default=False, help="Proceed without prompting for cluster confirmation")

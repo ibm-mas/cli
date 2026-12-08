@@ -39,8 +39,10 @@ from .rbac_utils import getPreinstallRBACRootDir
 # Configure the logger
 logger = logging.getLogger(__name__)
 
-# Location of the install RBAC bundle in the container image
-CONTAINER_INSTALL_RBAC_DIR = "/opt/app-root/src/rbac/install"
+# Location of the RBAC bundles in the container image
+CONTAINER_RBAC_BASE_DIR = "/opt/app-root/src/rbac"
+CONTAINER_INSTALL_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/install"
+CONTAINER_UPGRADE_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/upgrade"
 
 # Disable warnings when users are connecting to OCP clusters with self-signed certificates
 urllib3.disable_warnings()
@@ -138,10 +140,7 @@ class BaseApp(PrintMixin, PromptMixin):
         self.cliRootDir: str = path.join(path.abspath(path.dirname(__file__)), "..", "..", "..", "..")
         self.templatesDir: str = path.join(path.abspath(path.dirname(__file__)), "templates")
         self.installRBACDir: str = self._findInstallRBACDir()
-        self.upgradeRBACDir: str = path.join(self.cliRootDir, "rbac", "upgrade")
-        if not path.isfile(path.join(self.upgradeRBACDir, "kustomization.yaml")):
-            logger.error(f"Could not find upgrade RBAC bundle at {self.upgradeRBACDir}, this is required for the setup-rbac command")
-            self.upgradeRBACDir = "/opt/app-root/src/rbac/upgrade"
+        self.upgradeRBACDir: str = self._findUpgradeRBACDir()
         self.tektonDefsWithoutDigestPath: str = path.join(self.templatesDir, "ibm-mas-tekton.yaml")
         self.tektonDefsWithDigestPath: str = path.join(self.templatesDir, "ibm-mas-tekton-with-digest.yaml")
 
@@ -280,6 +279,26 @@ class BaseApp(PrintMixin, PromptMixin):
         # TUI worker threads can display the error inline.
         self.tuiMode: bool = False
 
+    def _findRBACDir(self, action: str) -> str:
+        """Locate the RBAC bundle for the given MAS action, checking the source tree layout then the container image layout.
+
+        A warning is logged when the bundle cannot be found.
+
+        Args:
+            action (str): The MAS action name (e.g. install, upgrade, update, etc.)
+
+        Returns:
+            str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
+        """
+        containerDir = path.join(CONTAINER_RBAC_BASE_DIR, action)
+        candidates = [path.join(self.cliRootDir, "rbac", action), containerDir]
+        for candidate in candidates:
+            if path.isfile(path.join(candidate, "kustomization.yaml")):
+                logger.debug(f"Using {action} RBAC bundle at {candidate}")
+                return candidate
+        logger.warning(f"Could not find {action} RBAC bundle in any of {candidates}, this is required for the setup-rbac command")
+        return containerDir
+
     def _findInstallRBACDir(self) -> str:
         """Locate the install RBAC bundle, checking the source tree layout then the container image layout.
 
@@ -288,13 +307,17 @@ class BaseApp(PrintMixin, PromptMixin):
         Returns:
             str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
         """
-        candidates = [path.join(self.cliRootDir, "rbac", "install"), CONTAINER_INSTALL_RBAC_DIR]
-        for candidate in candidates:
-            if path.isfile(path.join(candidate, "kustomization.yaml")):
-                logger.debug(f"Using install RBAC bundle at {candidate}")
-                return candidate
-        logger.warning(f"Could not find install RBAC bundle in any of {candidates}, this is required for the setup-rbac command")
-        return CONTAINER_INSTALL_RBAC_DIR
+        return self._findRBACDir("install")
+
+    def _findUpgradeRBACDir(self) -> str:
+        """Locate the upgrade RBAC bundle, checking the source tree layout then the container image layout.
+
+        A warning is logged when the bundle cannot be found.
+
+        Returns:
+            str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
+        """
+        return self._findRBACDir("upgrade")
 
     def printBanner(self) -> None:
         """Print the CLI startup banner and verify kubectl is available.
