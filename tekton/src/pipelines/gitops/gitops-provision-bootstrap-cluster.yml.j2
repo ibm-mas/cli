@@ -47,12 +47,12 @@ spec:
     - name: github_url
       type: string
 
-    # 2. GitHub App authentication (only used when github_pat is empty)
-    # The private key is never a parameter: it is read from a Kubernetes Secret mounted by the gitops-bootstrap task
+    # 2. GitHub App authentication (takes priority over github_pat; providing github_app_id or github_app_installation_id requires all three App credentials)
+    # The private key is never a parameter: the gitops-bootstrap task reads GITHUB_APP_PRIVATE_KEY from secure-properties
     # -------------------------------------------------------------------------
     - name: github_app_id
       type: string
-      description: GitHub App ID. Used for ArgoCD repository authentication when github_pat is not set
+      description: GitHub App ID. Providing github_app_id or github_app_installation_id selects GitHub App authentication, which requires the App ID, Installation ID and private key and fails if any is missing, even when github_pat is set
       default: ""
     - name: github_app_installation_id
       type: string
@@ -74,10 +74,6 @@ spec:
       type: string
       description: Skip TLS server verification, "true" or "false"
       default: "false"
-    - name: github_app_private_key_secret
-      type: string
-      description: Name of the Kubernetes Secret holding the GitHub App private key in the key private-key.pem
-      default: "github-app-private-key"
 
     - name: rosa_token
       type: string
@@ -200,8 +196,6 @@ spec:
           value: $(params.github_ca_cert)
         - name: github_skip_server_verification
           value: $(params.github_skip_server_verification)
-        - name: github_app_private_key_secret
-          value: $(params.github_app_private_key_secret)
         - name: app_revision
           value: $(params.app_revision)
         - name: cli_version

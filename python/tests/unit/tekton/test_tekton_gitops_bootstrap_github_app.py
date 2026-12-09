@@ -13,8 +13,9 @@
 The Task step script is executed with ``/bin/sh`` using the environment Tekton would derive from the
 Task parameters.  ``oc`` and ``yq`` are stubbed, and ``mas`` is replaced by a stub that records its
 arguments and then runs the real ``gitops_bootstrap_noninteractive`` option handling of the CLI, so the
-private-key file loader of the CLI is reused.  Only dummy credentials are used, the real default key
-location is never read and no key material is ever printed.
+authentication selection of the CLI is reused.  The GitHub App private key is supplied as the
+``GITHUB_APP_PRIVATE_KEY`` environment variable (as the ``secure-properties`` Secret would).  Only dummy
+credentials are used and no key material is ever printed.
 """
 
 import json
@@ -68,12 +69,10 @@ STUB_MAS = textwrap.dedent("""\
     #!/bin/bash
     [ "$1" = "gitops-bootstrap" ] && shift
     printf '%s\\0' "$@" > "$ARGS_FILE"
-    KEY_IN_ENV_BEFORE="${GITHUB_APP_PRIVATE_KEY+yes}"
     source "$BOOTSTRAP_FUNCTION"
     gitops_bootstrap_noninteractive "$@" || exit 1
     {
-      printf '%s\\0%s\\0' KEY_IN_ENV_BEFORE "$KEY_IN_ENV_BEFORE"
-      for name in APP_REPO_URL APP_REPO_PAT GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY GITHUB_ENTERPRISE_API_URL \\
+      for name in GITHUB_AUTH_METHOD APP_REPO_URL APP_REPO_PAT GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY GITHUB_ENTERPRISE_API_URL \\
           GITHUB_PROXY GITHUB_CA_CERT GITHUB_CA_HOST GITHUB_SKIP_SERVER_VERIFICATION; do
         printf '%s\\0%s\\0' "$name" "${!name}"
       done
@@ -156,19 +155,12 @@ def runTask(tmp_path: Path, params: Optional[dict] = None, keyContent: Optional[
     writeStub(binDir, "yq", STUB_YQ)
     writeStub(binDir, "mas", STUB_MAS)
 
-    # The key file stands in for the mounted Secret; without keyContent the path does not exist
-    keyDir = tmp_path / "key dir"
-    keyDir.mkdir()
-    keyDir.chmod(0o700)
-    keyFile = keyDir / "private-key.pem"
-    if keyContent is not None:
-        keyFile.write_text(keyContent)
-        keyFile.chmod(0o600)
-
     env = {"PATH": f"{binDir}:{os.environ['PATH']}", "HOME": str(tmp_path)}
     for variable in task["spec"]["stepTemplate"]["env"]:
         env[variable["name"]] = substitute(variable["value"], values)
-    env["GITHUB_APP_PRIVATE_KEY_PATH"] = str(keyFile)
+    # GITHUB_APP_PRIVATE_KEY stands in for the value injected through the secure-properties Secret
+    if keyContent is not None:
+        env["GITHUB_APP_PRIVATE_KEY"] = keyContent
     argsFile, dumpFile = tmp_path / "args.bin", tmp_path / "dump.bin"
     env.update({"ARGS_FILE": str(argsFile), "DUMP_FILE": str(dumpFile), "BOOTSTRAP_FUNCTION": str(BOOTSTRAP_FUNCTION)})
 
@@ -185,7 +177,7 @@ def runTask(tmp_path: Path, params: Optional[dict] = None, keyContent: Optional[
 
 def renderRepositorySecret(dump: Dict[str, str]) -> dict:
     """Render the ArgoCD repository Secret from the variables loaded by the CLI."""
-    variables = {key: value for key, value in dump.items() if key != "KEY_IN_ENV_BEFORE"}
+    variables = {key: value for key, value in dump.items() if key != "GITHUB_AUTH_METHOD"}
     template = jinja2.Template(SECRET_TEMPLATE.read_text())
     return yaml.safe_load(template.render(ARGOCLUSTER_NAMESPACE="openshift-gitops", **variables))
 
@@ -203,7 +195,7 @@ def assertNoKeyLeak(result: RunResult):
 def test_pat_only_authentication(tmp_path):
     """Test that a PAT-only invocation keeps working without any GitHub App configuration.
 
-    GIVEN only a PAT and no private key file
+    GIVEN only a PAT and no private key
     WHEN the Task step script runs
     THEN mas receives --github-pat, no GitHub App flags and the Secret uses username/password.
     """
@@ -221,9 +213,9 @@ def test_pat_only_authentication(tmp_path):
 def test_github_app_only_authentication(tmp_path):
     """Test GitHub App authentication when no PAT is supplied.
 
-    GIVEN App ID, Installation ID and a private key file, and an empty PAT
+    GIVEN App ID, Installation ID and a private key in the environment, and an empty PAT
     WHEN the Task step script runs
-    THEN no --github-pat is passed, the key is loaded by the CLI from the file and the Secret holds the key contents, not the path.
+    THEN no --github-pat is passed, the key is read by the CLI from the environment and the Secret holds the key contents.
     """
     result = runTask(tmp_path, {**APP_PARAMS, "github_enterprise_api_url": "https://ghe.example.com/api/v3"}, FAKE_KEY)
     assert result.process.returncode == 0, result.output
@@ -237,25 +229,66 @@ def test_github_app_only_authentication(tmp_path):
     assert data["githubAppInstallationID"] == "456"
     assert data["githubAppEnterpriseBaseUrl"] == "https://ghe.example.com/api/v3"
     assert data["githubAppPrivateKey"].strip() == FAKE_KEY.strip()
-    assert "private-key.pem" not in data["githubAppPrivateKey"]
     assert "password" not in data
+    assert result.dump["GITHUB_AUTH_METHOD"] == "github-app"
     assertNoKeyLeak(result)
 
 
-def test_pat_takes_precedence_over_github_app(tmp_path):
-    """Test that the PAT wins when both authentication methods are supplied.
+def test_github_app_takes_priority_over_pat(tmp_path):
+    """Test that the GitHub App wins when both authentication methods are supplied.
 
     GIVEN a PAT together with complete GitHub App credentials
     WHEN the Task step script runs
-    THEN only PAT authentication is passed to mas and rendered into the Secret.
+    THEN the CLI selects the GitHub App and the Secret holds the App fields and no PAT.
     """
     result = runTask(tmp_path, {**APP_PARAMS, "github_pat": PAT}, FAKE_KEY)
     assert result.process.returncode == 0, result.output
-    assert result.pair("--github-pat") == PAT
-    assert not [arg for arg in result.args if arg.startswith("--github-app")]
+    assert result.dump["GITHUB_AUTH_METHOD"] == "github-app"
+    assert result.pair("--github-app-id") == "123"
     secret = renderRepositorySecret(result.dump)
-    assert secret["stringData"]["password"] == PAT
-    assert "githubAppPrivateKey" not in secret["stringData"]
+    assert secret["stringData"]["githubAppID"] == "123"
+    assert "password" not in secret["stringData"]
+    assert PAT not in result.output
+
+
+@pytest.mark.parametrize(
+    "params, key",
+    [
+        ({"github_app_id": "123"}, None),
+        ({"github_app_installation_id": "456"}, None),
+        (APP_PARAMS, None),
+        ({"github_app_id": "123"}, FAKE_KEY),
+        ({"github_app_installation_id": "456"}, FAKE_KEY),
+    ],
+    ids=["id-only", "installation-only", "no-key", "id-and-key", "installation-and-key"],
+)
+def test_incomplete_app_credentials_are_rejected_even_with_pat(tmp_path, params, key):
+    """Test that incomplete GitHub App credentials fail even when a PAT is present.
+
+    GIVEN a PAT and an App ID and/or Installation ID without all three App credentials
+    WHEN the Task step script runs
+    THEN the CLI rejects the run, does not fall back to the PAT and leaks neither the PAT nor the key.
+    """
+    result = runTask(tmp_path, {**params, "github_pat": PAT}, key)
+    assert result.process.returncode == 1
+    assert "GitHub App credentials are incomplete" in result.output
+    assert result.dump is None
+    assert PAT not in result.output
+    assertNoKeyLeak(result)
+
+
+def test_private_key_from_shared_secret_does_not_block_pat(tmp_path):
+    """Test that a private key in a shared secure-properties Secret does not block a PAT-only run.
+
+    GIVEN GITHUB_APP_PRIVATE_KEY injected by secure-properties, a PAT and no App ID or Installation ID
+    WHEN the Task step script runs
+    THEN the CLI selects the PAT and renders it into the Secret.
+    """
+    result = runTask(tmp_path, {"github_pat": PAT}, FAKE_KEY)
+    assert result.process.returncode == 0, result.output
+    assert result.dump["GITHUB_AUTH_METHOD"] == "pat"
+    assert "password" in renderRepositorySecret(result.dump)["stringData"]
+    assertNoKeyLeak(result)
 
 
 def test_empty_pat_does_not_swallow_following_arguments(tmp_path):
@@ -300,7 +333,7 @@ def test_no_authentication_is_rejected(tmp_path):
     """
     result = runTask(tmp_path)
     assert result.process.returncode != 0
-    assert "Provide --github-pat or all of" in result.output
+    assert "--github-app-private-key" in result.output
     assert result.dump is None
 
 
@@ -314,46 +347,45 @@ def test_missing_app_id_or_installation_id_is_rejected(tmp_path, params):
     """
     result = runTask(tmp_path, params, FAKE_KEY)
     assert result.process.returncode != 0
-    assert "Provide --github-pat or all of" in result.output
+    assert "--github-app-private-key" in result.output
     assertNoKeyLeak(result)
 
 
-def test_missing_private_key_names_the_secret(tmp_path):
-    """Test the failure when the private key Secret is not mounted.
+def test_missing_private_key_is_rejected(tmp_path):
+    """Test the failure when the private key is not provided.
 
-    GIVEN App ID and Installation ID but no private key file
+    GIVEN App ID and Installation ID but no GITHUB_APP_PRIVATE_KEY and no PAT
     WHEN the Task step script runs
-    THEN it fails before calling mas and tells the user which Secret to create.
+    THEN the CLI rejects the invocation and no Secret variables are loaded.
     """
-    result = runTask(tmp_path, {**APP_PARAMS, "github_app_private_key_secret": "my-key-secret"})  # pragma: allowlist secret
+    result = runTask(tmp_path, APP_PARAMS)
     assert result.process.returncode == 1
-    assert result.args is None
-    assert "'my-key-secret'" in result.output
-    assert "private-key.pem" in result.output
+    assert "--github-app-private-key" in result.output
+    assert result.dump is None
 
 
-def test_empty_private_key_file_is_rejected(tmp_path):
-    """Test that an empty mounted Secret file is treated as missing.
+def test_empty_private_key_is_rejected(tmp_path):
+    """Test that an empty private key is treated as missing.
 
-    GIVEN an empty private key file
+    GIVEN an empty GITHUB_APP_PRIVATE_KEY
     WHEN the Task step script runs
-    THEN it fails before calling mas.
+    THEN the CLI rejects the invocation.
     """
     result = runTask(tmp_path, APP_PARAMS, "")
     assert result.process.returncode == 1
-    assert result.args is None
+    assert result.dump is None
 
 
 def test_invalid_private_key_is_rejected_without_leaking(tmp_path):
-    """Test that a file which is not a PEM private key is rejected by the CLI loader.
+    """Test that a value which is not a PEM private key is rejected by the CLI.
 
-    GIVEN a key file with arbitrary content
+    GIVEN a private key with arbitrary content
     WHEN the Task step script runs
-    THEN the CLI fails with a message that names the path and does not print the content.
+    THEN the CLI fails without printing the content.
     """
     result = runTask(tmp_path, APP_PARAMS, "super-secret-garbage-content\nsecond-line\n")
     assert result.process.returncode != 0
-    assert "does not contain a valid unencrypted PEM private key" in result.output
+    assert "must contain the PEM content of the private key" in result.output
     assert "super-secret-garbage-content" not in result.output
     assert result.dump is None
 
@@ -471,52 +503,49 @@ def test_repository_secret_fields_and_label(tmp_path, useApp):
 # ----------------------------------------------------------------------------------------------------------------------
 # Secret handling in the Task definition
 # ----------------------------------------------------------------------------------------------------------------------
-def test_secret_volume_configuration():
-    """Test the private key Secret volume and mount.
+def test_no_private_key_secret_volume_or_path():
+    """Test that the Task has no private key Secret volume, mount, path variable or Secret parameter.
 
     GIVEN the Task definition
-    WHEN the volumes and volume mounts are inspected
-    THEN the Secret is optional, mode 0400, parameterised by name, limited to private-key.pem and mounted read-only.
+    WHEN volumes, mounts, environment variables and parameters are inspected
+    THEN none of them refers to a private key file or Kubernetes Secret.
     """
-    spec = loadTask()["spec"]
-    assert len(spec["volumes"]) == 1
-    volume = spec["volumes"][0]
-    assert volume["secret"]["secretName"] == "$(params.github_app_private_key_secret)"
-    assert volume["secret"]["optional"] is True
-    assert volume["secret"]["defaultMode"] == 0o400
-    assert volume["secret"]["items"] == [{"key": "private-key.pem", "path": "private-key.pem"}]
-    mounts = spec["steps"][0]["volumeMounts"]
-    assert mounts == [{"name": volume["name"], "mountPath": "/etc/github-app", "readOnly": True}]
-    assert paramDefaults(loadTask())["github_app_private_key_secret"] == "github-app-private-key"
+    task = loadTask()
+    spec = task["spec"]
+    assert "volumes" not in spec
+    assert "volumeMounts" not in spec["steps"][0]
+    names = [variable["name"] for variable in spec["stepTemplate"]["env"]]
+    assert not [name for name in names if "PRIVATE_KEY" in name]
+    assert "private_key" not in " ".join(param["name"] for param in spec["params"])
+    assert "private-key.pem" not in yaml.dump(task)
 
 
-def test_private_key_path_environment_variable():
-    """Test that only the key location is exposed through the environment.
+def test_private_key_is_read_from_secure_properties():
+    """Test that the private key is injected as GITHUB_APP_PRIVATE_KEY through secure-properties.
 
-    GIVEN the Task step environment
-    WHEN GITHUB_APP_PRIVATE_KEY_PATH is inspected
-    THEN it points at the mounted file.
+    GIVEN the Task definition
+    WHEN envFrom is inspected
+    THEN the optional secure-properties Secret is the only source and PAT-only runs do not require it.
     """
-    env = {variable["name"]: variable.get("value") for variable in loadTask()["spec"]["stepTemplate"]["env"]}
-    assert env["GITHUB_APP_PRIVATE_KEY_PATH"] == "/etc/github-app/private-key.pem"
+    envFrom = loadTask()["spec"]["stepTemplate"]["envFrom"]
+    assert envFrom == [{"secretRef": {"name": "secure-properties", "optional": True}}]
 
 
 def test_no_private_key_in_params_env_or_arguments(tmp_path):
-    """Test that the private key cannot be passed through parameters, environment variables or arguments.
+    """Test that the private key cannot be passed through parameters, explicit environment variables or arguments.
 
-    GIVEN the Task, both pipelines and a run with a private key file
+    GIVEN the Task, both pipelines and a run with a private key
     WHEN parameters, environment variables, arguments and logs are inspected
     THEN none carries key contents and no parameter can carry a key.
     """
     task = loadTask()
     pipelines = [renderPipeline(False), renderPipeline(True)]
     names = [param["name"] for param in task["spec"]["params"]] + [param["name"] for pipeline in pipelines for param in pipeline["spec"]["params"]]
-    assert [name for name in names if "private_key" in name] == ["github_app_private_key_secret"] * 3
+    assert [name for name in names if "private_key" in name] == []
     assert "GITHUB_APP_PRIVATE_KEY" not in [variable["name"] for variable in task["spec"]["stepTemplate"]["env"]]
 
     result = runTask(tmp_path, APP_PARAMS, FAKE_KEY)
     assert result.process.returncode == 0, result.output
-    assert result.dump["KEY_IN_ENV_BEFORE"] == ""
     assert "--github-app-private-key" not in result.args
     assert not [arg for arg in result.args if "PRIVATE KEY" in arg]
     assertNoKeyLeak(result)
@@ -533,7 +562,6 @@ NEW_PARAMS = [
     "github_proxy",
     "github_ca_cert",
     "github_skip_server_verification",
-    "github_app_private_key_secret",
 ]
 
 
@@ -543,7 +571,7 @@ def test_pipeline_passes_github_app_parameters(afterDeprovision):
 
     GIVEN the rendered normal or after-deprovision pipeline
     WHEN the gitops-bootstrap task is inspected
-    THEN every new parameter is declared with a default and forwarded, and github_pat is unchanged.
+    THEN every new parameter is declared with a default and forwarded, github_pat is unchanged and there is no private key Secret parameter.
     """
     pipeline = renderPipeline(afterDeprovision)
     assert pipeline["metadata"]["name"] == (
@@ -555,7 +583,7 @@ def test_pipeline_passes_github_app_parameters(afterDeprovision):
     for name in NEW_PARAMS:
         assert "default" in declared[name], name
         assert passed[name] == f"$(params.{name})"
-    assert declared["github_app_private_key_secret"]["default"] == "github-app-private-key"
+    assert "github_app_private_key_secret" not in declared and "github_app_private_key_secret" not in passed
     assert declared["github_skip_server_verification"]["default"] == "false"
     assert declared["github_pat"]["default"] == ""
     assert passed["github_pat"] == "$(params.github_pat)"

@@ -49,14 +49,7 @@ def renderSecret(**variables) -> dict:
 
 def runValidation(extraArgs=None, extraEnv=None):
     """Run gitops_bootstrap_noninteractive in bash and return the completed process."""
-    # Never read the real default key location: point the key path at a file that does not exist
-    env = {
-        "PATH": os.environ["PATH"],
-        "SM_AWS_REGION": "r",
-        "SM_AWS_ACCESS_KEY_ID": "k",
-        "SM_AWS_SECRET_ACCESS_KEY": "s",
-        "GITHUB_APP_PRIVATE_KEY_PATH": "/nonexistent-dir/github-app-private-key.pem",
-    }
+    env = {"PATH": os.environ["PATH"], "SM_AWS_REGION": "r", "SM_AWS_ACCESS_KEY_ID": "k", "SM_AWS_SECRET_ACCESS_KEY": "s"}
     env.update(extraEnv or {})
     args = ["-a", "acct", "--github-url", REPO_URL, "--github-revision", "master"] + (extraArgs or [])
     script = f'source "{BOOTSTRAP_FUNCTION}"; gitops_bootstrap_noninteractive "$@" && echo "CA_HOST=$GITHUB_CA_HOST"'
@@ -95,16 +88,31 @@ def test_github_app_secret_is_valid():
     assert "password" not in data
 
 
-def test_pat_takes_precedence_over_github_app():
-    """Test that PAT is used when both authentication methods are supplied.
+def test_github_app_takes_priority_over_pat():
+    """Test that GitHub App authentication is used when both authentication methods are supplied.
 
-    GIVEN a PAT and GitHub App credentials
+    GIVEN a PAT and complete GitHub App credentials
+    WHEN the repository Secret is rendered
+    THEN only GitHub App authentication is rendered.
+    """
+    secret = renderSecret(APP_REPO_PAT="pat-value", **APP_VARS)
+    assert secret["stringData"]["githubAppID"] == "123"
+    assert "password" not in secret["stringData"]
+    assert "username" not in secret["stringData"]
+
+
+def test_pat_is_used_when_github_app_credentials_are_incomplete():
+    """Test that the template renders the PAT when the GitHub App variables are incomplete.
+
+    The CLI rejects incomplete GitHub App credentials during option validation, so this is only a defensive template fallback.
+
+    GIVEN a PAT and a GitHub App ID without Installation ID and private key
     WHEN the repository Secret is rendered
     THEN only PAT authentication is rendered.
     """
-    secret = renderSecret(APP_REPO_PAT="pat-value", **APP_VARS)
+    secret = renderSecret(APP_REPO_PAT="pat-value", GITHUB_APP_ID="123")
     assert secret["stringData"]["password"] == "pat-value"
-    assert "githubAppID" not in secret["stringData"]
+    assert not [key for key in secret["stringData"] if key.startswith("githubApp")]
 
 
 @pytest.mark.parametrize("variables", [{"APP_REPO_PAT": "pat-value"}, APP_VARS], ids=["pat", "github-app"])
@@ -221,25 +229,25 @@ def test_validation_github_app_missing_credential(missing):
 
     GIVEN no PAT and one GitHub App credential missing
     WHEN the options are validated
-    THEN validation fails with a message naming the required options.
+    THEN validation fails with a message naming the required options and the missing credential.
     """
     values = {"--github-app-id": "1", "--github-app-installation-id": "2", "--github-app-private-key": FAKE_KEY}
     args = [item for key, value in values.items() if key != missing for item in (key, value)]
     result = runValidation(args)
     assert result.returncode == 1
-    assert "--github-pat or all of --github-app-id, --github-app-installation-id, and a private key" in result.stdout
+    assert "--github-app-private-key" in result.stdout and f"Missing: {missing}" in result.stdout
 
 
-def test_validation_github_app_missing_private_key_reports_file_not_found():
-    """Test that a missing private key (no option, no file) is rejected clearly.
+def test_validation_github_app_missing_private_key():
+    """Test that a missing private key is rejected clearly.
 
-    GIVEN no PAT, an App ID and Installation ID, no private key option and a key path that does not exist
+    GIVEN no PAT, an App ID and Installation ID, and no private key
     WHEN the options are validated
-    THEN validation fails naming the missing file.
+    THEN validation fails explaining the required credentials.
     """
     result = runValidation(["--github-app-id", "1", "--github-app-installation-id", "2"])
     assert result.returncode == 1
-    assert "private key file not found: /nonexistent-dir/github-app-private-key.pem" in result.stdout
+    assert "--github-app-private-key" in result.stdout
 
 
 def test_validation_no_authentication():
@@ -262,6 +270,7 @@ def test_validation_private_key_must_be_pem_content_and_not_logged():
     result = runValidation(["--github-app-id", "1", "--github-app-installation-id", "2", "--github-app-private-key", "/tmp/secret-key-path.pem"])
     assert result.returncode == 1
     assert "PEM content" in result.stdout
+    assert "GITHUB_APP_PRIVATE_KEY_PATH" not in result.stdout
     assert "secret-key-path" not in result.stdout + result.stderr
 
 
@@ -274,6 +283,21 @@ def test_validation_skip_server_verification_values(value, rc):
     THEN only true and false are accepted.
     """
     assert runValidation(["--github-pat", "p", "--github-skip-server-verification", value]).returncode == rc
+
+
+def test_skip_server_verification_does_not_change_authentication():
+    """Test that skipping TLS verification is independent of the authentication choice.
+
+    GIVEN complete GitHub App credentials, a PAT and skip server verification set to true
+    WHEN the options are validated
+    THEN validation succeeds and the value is kept for the repository Secret.
+    """
+    args = ["--github-app-id", "1", "--github-app-installation-id", "2", "--github-app-private-key", FAKE_KEY, "--github-pat", "p"]
+    result = runValidation(args + ["--github-skip-server-verification", "true"])
+    assert result.returncode == 0
+    secret = renderSecret(GITHUB_SKIP_SERVER_VERIFICATION="true", **APP_VARS)
+    assert secret["stringData"]["insecure"] == "true"
+    assert "githubAppID" in secret["stringData"]
 
 
 def test_validation_ca_certificate():
@@ -309,3 +333,4 @@ def test_help_documents_options():
         "--github-ca-cert",
     ]:
         assert text.count(option) >= 2, option
+    assert "GITHUB_APP_PRIVATE_KEY_PATH" not in text

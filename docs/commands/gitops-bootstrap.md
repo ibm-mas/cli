@@ -5,17 +5,17 @@ Usage
 -------------------------------------------------------------------------------
 Usage information can be obtained using `mas gitops-bootstrap --help`.
 
-`mas gitops-bootstrap` installs the OpenShift GitOps operator, configures ArgoCD, and registers the Git repository that holds your ArgoCD applications. ArgoCD can authenticate to that repository with either a **Personal Access Token (PAT)** or a **GitHub App**. Both the CLI and the [Tekton pipeline](#tekton-pipeline) support both methods.
+`mas gitops-bootstrap` installs the OpenShift GitOps operator, configures ArgoCD, and registers the Git repository that holds your ArgoCD applications. ArgoCD can authenticate to that repository with a **GitHub App** (preferred) or a **Personal Access Token (PAT)**. Both the CLI and the [Tekton pipeline](#tekton-pipeline) support both methods.
 
 
 Repository authentication
 -------------------------------------------------------------------------------
-| Method     | Selected when                    | Required options                                                                 |
-|------------|----------------------------------|----------------------------------------------------------------------------------|
-| PAT        | `--github-pat` is supplied       | `--github-pat`                                                                   |
-| GitHub App | no PAT is supplied               | `--github-app-id`, `--github-app-installation-id` and a private key (see below)  |
+| Method     | Selected when                                                                          | Required options                                                      |
+|------------|----------------------------------------------------------------------------------------|-----------------------------------------------------------------------|
+| GitHub App | `--github-app-id` or `--github-app-installation-id` is provided (all three credentials are then required) | `--github-app-id`, `--github-app-installation-id`, `--github-app-private-key` |
+| PAT        | neither `--github-app-id` nor `--github-app-installation-id` is provided               | `--github-pat`                                                        |
 
-If both are supplied the PAT is used. Existing PAT-based invocations are unchanged.
+**GitHub App authentication takes priority.** Providing the App ID or the Installation ID selects GitHub App authentication, which requires the App ID, the Installation ID and the private key. If any of the three is missing the command fails and names the missing credential, even when a PAT is also supplied; it never falls back to the PAT. If a PAT and complete GitHub App credentials are supplied, the GitHub App is used and the PAT is ignored. The PAT is used only when neither the App ID nor the Installation ID is provided. A private key on its own (for example one injected from a shared Secret) does not select GitHub App authentication. When no PAT and no complete GitHub App credentials are supplied the command fails.
 
 The repository Secret is always created with `type: git` and `project: mas`.
 
@@ -23,47 +23,25 @@ The repository Secret is always created with `type: git` and `project: mas`.
 |------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
 | `--github-url` / `APP_REPO_URL`                                        | Repository URL                                                                                      |
 | `--github-revision` / `APP_REPO_REVISION`                              | Branch or tag                                                                                       |
-| `--github-pat` / `APP_REPO_PAT`                                        | Personal Access Token                                                                               |
+| `--github-pat` / `APP_REPO_PAT`                                        | Personal Access Token. Only used when neither the GitHub App ID nor the Installation ID is provided               |
 | `--github-app-id` / `GITHUB_APP_ID`                                    | GitHub App ID                                                                                       |
 | `--github-app-installation-id` / `GITHUB_APP_INSTALLATION_ID`          | GitHub App Installation ID                                                                          |
-| `--github-app-private-key` / `GITHUB_APP_PRIVATE_KEY`                  | Private key PEM **content** (never a file path). Optional, see below                                |
-| `GITHUB_APP_PRIVATE_KEY_PATH`                                          | Path to the private key PEM file (environment variable only)                                        |
+| `--github-app-private-key` / `GITHUB_APP_PRIVATE_KEY`                  | Private key PEM **content** (not a file path)                                                       |
 | `--github-enterprise-api-url` / `GITHUB_ENTERPRISE_API_URL`            | GitHub Enterprise API base URL, e.g. `https://github.ibm.com/api/v3`. Optional                      |
-| `--github-proxy` / `GITHUB_PROXY`                                      | Proxy URL used by ArgoCD for the repository. Optional                                               |
-| `--github-skip-server-verification` / `GITHUB_SKIP_SERVER_VERIFICATION`| `true` or `false` (default `false`). Optional                                                       |
+| `--github-proxy` / `GITHUB_PROXY`                                      | Proxy URL used by ArgoCD to reach the repository (written to the repository Secret only). Optional  |
+| `--github-skip-server-verification` / `GITHUB_SKIP_SERVER_VERIFICATION`| `true` or `false` (default `false`). When `true` the repository Secret is created with `insecure: "true"`. Optional |
 | `--github-ca-cert` / `GITHUB_CA_CERT`                                  | CA certificate PEM content for the GitHub host. Optional, separate from the private key             |
 
 
 GitHub App private key
 -------------------------------------------------------------------------------
-The private key is a secret. Keep it in a file **outside of any Git repository** and let the CLI read it, rather than pasting it on the command line (where it would be visible in shell history and the process list).
+The private key is supplied as **PEM content** in the `GITHUB_APP_PRIVATE_KEY` environment variable or the `--github-app-private-key` option. A file path is not accepted and there is no private key file or `GITHUB_APP_PRIVATE_KEY_PATH` variable. The content must be an unencrypted PEM private key (PKCS#8, RSA or EC); Windows line endings are normalised. The content is placed in the `githubAppPrivateKey` field of the ArgoCD repository Secret and is never printed.
 
-The CLI resolves the key in this order:
-
-1. `--github-app-private-key` / `GITHUB_APP_PRIVATE_KEY` (PEM content), when set.
-2. The file named by the `GITHUB_APP_PRIVATE_KEY_PATH` environment variable, when set.
-3. The default file: `/Users/chinmaypandey/Documents/Private key/github-app-private-key.pem`. This is a fixed path defined in the `gitops_bootstrap` function (`GITHUB_APP_PRIVATE_KEY_DEFAULT_PATH`), so on any other machine or user account set `GITHUB_APP_PRIVATE_KEY_PATH`.
-
-The file **contents** are placed in the `githubAppPrivateKey` field of the ArgoCD repository Secret, never the path. Paths may contain spaces (the default path does); always quote them in your shell.
-
-### Setup
+Prefer the environment variable over the option, because command-line arguments are visible in shell history and the process list:
 
 ```bash
-# 1. Create a private directory outside any Git repository (note the quotes: the name contains a space)
-mkdir -p "$HOME/Documents/Private key"
-chmod 700 "$HOME/Documents/Private key"
+export GITHUB_APP_PRIVATE_KEY="$(cat /secure/location/github-app-key.pem)"
 
-# 2. Place the key downloaded from the GitHub App settings page there
-mv ~/Downloads/<downloaded-key>.pem "$HOME/Documents/Private key/github-app-private-key.pem"
-chmod 600 "$HOME/Documents/Private key/github-app-private-key.pem"
-```
-
-The key file should have permissions `600` and the directory that contains it `700`. The CLI prints a warning (without the key) when the permissions are wider than that, and stops with an error when the file is missing, is not a regular file, is not readable, is inside a Git repository, or does not contain an unencrypted PEM private key (PKCS#8, RSA or EC; encrypted keys are not supported).
-
-### Usage
-
-```bash
-# Default key location
 mas gitops-bootstrap \
   --account-id <account> \
   --sm-aws-secret-region <region> --sm-aws-secret-key <key> --sm-aws-access-key <key> \
@@ -72,51 +50,53 @@ mas gitops-bootstrap \
   --github-app-id <app id> \
   --github-app-installation-id <installation id> \
   --github-enterprise-api-url https://github.ibm.com/api/v3
-
-# Custom key location
-export GITHUB_APP_PRIVATE_KEY_PATH="/path/with spaces/key.pem"
-mas gitops-bootstrap ...
 ```
 
 !!! warning
-    - Never store, copy or generate the private key inside a Git repository, and never commit it. Add `*.pem` to your global gitignore (`git config --global core.excludesfile`) as an extra safety net.
-    - The CLI never prints the key. Do not echo it, `cat` it into a command line, or paste it into tickets or chat.
+    - Never store, copy or generate the private key inside a Git repository, and never commit it.
+    - The CLI never prints the key. Do not echo it or paste it into tickets or chat.
     - If a key has been exposed, revoke it in the GitHub App settings, generate a new one, and update every ArgoCD repository Secret that uses it.
 
 
 Tekton pipeline
 -------------------------------------------------------------------------------
-The `gitops-bootstrap` Tekton Task and the `gitops-provision-bootstrap-cluster` and `gitops-provision-bootstrap-cluster-after-deprovision` Pipelines support the same two authentication methods as the CLI and run `mas gitops-bootstrap` internally, so the validation, private key loading and ArgoCD repository Secret are identical.
+The `gitops-bootstrap` Tekton Task and the `gitops-provision-bootstrap-cluster` and `gitops-provision-bootstrap-cluster-after-deprovision` Pipelines support the same authentication methods as the CLI and run `mas gitops-bootstrap` internally, so the authentication selection, private key validation and ArgoCD repository Secret are identical.
 
 | Pipeline parameter                  | Default                  | Description                                                                                          |
 |-------------------------------------|--------------------------|------------------------------------------------------------------------------------------------------|
 | `github_url`, `github_revision`     | (required)               | Repository URL and branch or tag                                                                     |
-| `github_pat`                        | `""`                     | Personal Access Token. When non-empty it **takes precedence** over the GitHub App                    |
+| `github_pat`                        | `""`                     | Personal Access Token. Only used when neither the GitHub App ID nor the Installation ID is provided                |
 | `github_app_id`                     | `""`                     | GitHub App ID                                                                                        |
 | `github_app_installation_id`        | `""`                     | GitHub App Installation ID                                                                           |
 | `github_enterprise_api_url`         | `""`                     | GitHub Enterprise API base URL, e.g. `https://github.ibm.com/api/v3`                                 |
 | `github_proxy`                      | `""`                     | Proxy URL used by ArgoCD for the repository                                                          |
 | `github_ca_cert`                    | `""`                     | CA certificate PEM content (a public certificate) to trust for the repository host                   |
 | `github_skip_server_verification`   | `"false"`                | `"true"` or `"false"`                                                                                |
-| `github_app_private_key_secret`     | `github-app-private-key` | Name of the Kubernetes Secret holding the private key                                                |
 
-Existing PAT-only PipelineRuns need no changes and do not need the Secret. GitHub App authentication is selected when `github_pat` is empty. In that case `github_app_id`, `github_app_installation_id` and the private key Secret are all required, and the task fails early, naming the missing Secret, when the key is not available.
+### Credential sources
 
-### Private key Secret
-The private key is **never a pipeline parameter**, an environment variable, a command-line argument or part of any YAML. The Task mounts the Kubernetes Secret as a read-only file (`defaultMode: 0400`, `optional: true`) at `/etc/github-app/private-key.pem` and sets `GITHUB_APP_PRIVATE_KEY_PATH` to that path, so the CLI loads the key from the file exactly as it does locally. The Secret must exist in the namespace in which the PipelineRun runs and must contain the key `private-key.pem`.
+| Credential                    | Source                                                  |
+|-------------------------------|---------------------------------------------------------|
+| `GITHUB_PAT`                  | `github_pat` pipeline parameter                         |
+| `GITHUB_APP_ID`               | `github_app_id` pipeline parameter                      |
+| `GITHUB_APP_INSTALLATION_ID`  | `github_app_installation_id` pipeline parameter         |
+| `GITHUB_APP_PRIVATE_KEY`      | `secure-properties` Secret in the PipelineRun namespace |
 
-Create it directly from the key file so that the contents never appear on a command line, in shell history or in a manifest (note the quotes: the default directory name contains a space):
+The Task sets `GITHUB_PAT`, `GITHUB_APP_ID` and `GITHUB_APP_INSTALLATION_ID` explicitly from the pipeline parameters, and explicit environment variables take precedence over `envFrom`. Any PAT, App ID or Installation ID values stored in `secure-properties` are therefore not used by this Task. Only `GITHUB_APP_PRIVATE_KEY` is read from the Secret, and it must contain valid PEM content with actual newline characters.
 
-```bash
-oc create secret generic github-app-private-key \
-  --from-file=private-key.pem="$HOME/Documents/Private key/github-app-private-key.pem" \
-  -n <pipeline namespace>
-```
+### Private key
+The private key is **never a pipeline parameter** or a command-line argument. The Task reads the `GITHUB_APP_PRIVATE_KEY` environment variable (PEM content) from the `secure-properties` Secret in the namespace in which the PipelineRun runs (`envFrom`). The Secret is referenced as `optional: true`, so PAT-only runs work in namespaces that have no `secure-properties` Secret. No separate private key Secret, volume or `github_app_private_key_secret` parameter exists any more.
 
-Use `oc create` (not `oc apply`) so that an existing Secret is never overwritten. To rotate the key, delete the Secret and create it again. To use a different Secret name, create the Secret under that name and set `github_app_private_key_secret`.
+- **Provisioning:** this repository only consumes `secure-properties`; it does not create it or define its keys. The Secret, including the `GITHUB_APP_PRIVATE_KEY` key, must be provisioned in the PipelineRun namespace by the owner of that deployment (outside this repository). GitHub App authentication through the Tekton pipeline is only usable once that key exists in the target namespace.
+- **Format:** the value must be the PEM text with **real newlines**. A value that holds the characters `\n` instead of line breaks is rejected with `GITHUB_APP_PRIVATE_KEY must contain the PEM content of the private key`. The CLI does not unescape `\n`, so the Secret owner must store the key unescaped.
+- **Missing key:** because the Secret is optional, a missing Secret or key is not reported by Tekton. Providing the App ID or Installation ID without the key makes the Task fail with `GitHub App credentials are incomplete ... Missing: --github-app-private-key (GITHUB_APP_PRIVATE_KEY)`.
+- **Shared Secret:** a `GITHUB_APP_PRIVATE_KEY` that is present without the App ID or Installation ID is ignored and the PAT is used.
+
+!!! warning "Compatibility"
+    The `github_app_private_key_secret` parameter (and the `github-app-private-key` Secret mounted at `/etc/github-app`) existed only on unreleased branches of this repository and is not on `master`. A PipelineRun maintained outside this repository that still sets `github_app_private_key_secret` will be rejected by Tekton because the parameter is no longer declared. Remove the parameter from such PipelineRuns and move the key into `secure-properties` as `GITHUB_APP_PRIVATE_KEY`.
 
 !!! warning
-    - Do not generate a Secret manifest from the key with `-o yaml` and commit it, and never place the key in a PipelineRun, ConfigMap or the pipeline definitions.
+    - Never place the key in a PipelineRun, ConfigMap or the pipeline definitions.
     - Restrict who can read Secrets and `get`/`exec` into pods in the namespace; anyone who can do so can read the key.
 
 ### Example PipelineRun parameters
@@ -133,7 +113,8 @@ params:
     value: "<installation id>"
   - name: github_enterprise_api_url
     value: https://github.ibm.com/api/v3
-  # github_pat is left unset (empty), so GitHub App authentication is used
+  # GITHUB_APP_PRIVATE_KEY is provided by the secure-properties Secret.
+  # GitHub App authentication takes priority even when github_pat is also set; incomplete App credentials fail
 ```
 
 !!! note
@@ -143,4 +124,4 @@ params:
         - A reused Secret is replaced in one step: the keys managed by this command (`type`, `project`, `url`, `username`, `password`, `githubApp*`, `proxy`, `insecure`) are rewritten, so switching between a PAT and GitHub App authentication leaves no stale credentials. Other data, labels, annotations and metadata are preserved. Re-running the task is idempotent.
         - If more than one Secret matches the repository URL, the task fails and lists only their names and the namespace. Nothing is changed and nothing is ever deleted; remove or consolidate the duplicates manually and run the task again.
         - The `jq` command is required.
-    - Only the key location is exposed to the step. The Task logs which authentication method is used, never the credentials.
+    - The proxy is only passed to ArgoCD through the repository Secret; the CLI does not route its own `oc` or `argocd` connections through it. TLS verification stays enabled unless `github_skip_server_verification` is `"true"`.

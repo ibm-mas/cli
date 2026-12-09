@@ -503,14 +503,32 @@ def test_scratch_directory_is_removed(harness, tmp_path):
 # --- Precedence and compatibility -------------------------------------------------------------------------------------
 
 
-def test_pat_takes_precedence_over_github_app(harness):
-    """Test that PAT precedence is unchanged.
+def test_github_app_takes_priority_over_pat(harness):
+    """Test that GitHub App authentication wins over a PAT.
 
-    GIVEN both a PAT and GitHub App settings
+    GIVEN both a PAT and complete GitHub App settings
+    WHEN the repository Secret is ensured
+    THEN the Secret holds the GitHub App fields and no PAT fields.
+    """
+    result = harness.run(env={**APP_ENV, "APP_REPO_PAT": PAT})
+    assert result.returncode == 0, result.stdout + result.stderr
+    data = harness.decoded(DEFAULT_NAME)
+    assert data["githubAppID"] == "123"
+    assert data["githubAppPrivateKey"].strip() == FAKE_KEY
+    assert "password" not in data and "username" not in data
+    assert PAT not in result.stdout + result.stderr
+
+
+def test_incomplete_github_app_settings_use_pat(harness):
+    """Test that the template renders the PAT when the GitHub App settings are incomplete.
+
+    The CLI rejects incomplete GitHub App credentials during option validation, so this is only a defensive template fallback.
+
+    GIVEN a PAT and a GitHub App ID without Installation ID and private key
     WHEN the repository Secret is ensured
     THEN the Secret holds the PAT and no GitHub App fields.
     """
-    result = harness.run(env={**APP_ENV, "APP_REPO_PAT": PAT})
+    result = harness.run(env={**PAT_ENV, "GITHUB_APP_ID": "123"})
     assert result.returncode == 0, result.stdout + result.stderr
     data = harness.decoded(DEFAULT_NAME)
     assert data["password"] == PAT

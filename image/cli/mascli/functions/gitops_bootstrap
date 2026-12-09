@@ -22,64 +22,6 @@ function gitops_bootstrap_is_pem_private_key() {
   [[ "${body}" =~ ${bodyRe} ]]
 }
 
-# Print the octal permission bits of $1 (works with both GNU and BSD stat)
-function gitops_bootstrap_file_mode() {
-  stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null
-}
-
-# Load the GitHub App private key PEM from the file named by GITHUB_APP_PRIVATE_KEY_PATH into GITHUB_APP_PRIVATE_KEY.
-# The key content is never printed; errors only name the file path. Permission warnings are skipped for symlinked key files
-# (e.g. a mounted Kubernetes Secret), whose directory and file modes are managed by the platform.
-function gitops_bootstrap_load_github_app_private_key() {
-  local keyPath="${GITHUB_APP_PRIVATE_KEY_PATH:-}"
-  local keyDir keyContent mode
-
-  if [[ -z "${keyPath}" ]]; then
-    echo "GitHub App private key not provided: set --github-app-private-key / GITHUB_APP_PRIVATE_KEY (PEM content) or GITHUB_APP_PRIVATE_KEY_PATH (path to a PEM file)"
-    return 1
-  fi
-  if [[ ! -e "${keyPath}" ]]; then
-    echo "GitHub App private key file not found: ${keyPath}"
-    echo "Set GITHUB_APP_PRIVATE_KEY_PATH to the location of the PEM file, or provide --github-app-private-key"
-    return 1
-  fi
-  if [[ ! -f "${keyPath}" ]]; then
-    echo "GitHub App private key path is not a regular file: ${keyPath}"
-    return 1
-  fi
-  if [[ ! -r "${keyPath}" ]]; then
-    echo "GitHub App private key file is not readable: ${keyPath}"
-    return 1
-  fi
-
-  keyDir="$(dirname -- "${keyPath}")"
-  if command -v git &> /dev/null && git -C "${keyDir}" rev-parse --is-inside-work-tree &> /dev/null; then
-    echo "GitHub App private key file must be stored outside of any Git repository: ${keyPath}"
-    return 1
-  fi
-
-  keyContent="$(<"${keyPath}")"
-  keyContent="${keyContent//$'\r'/}"
-  if ! gitops_bootstrap_is_pem_private_key "${keyContent}"; then
-    echo "GitHub App private key file does not contain a valid unencrypted PEM private key (expected a BEGIN/END PRIVATE KEY block): ${keyPath}"
-    return 1
-  fi
-
-  if [[ ! -L "${keyPath}" ]]; then
-    mode="$(gitops_bootstrap_file_mode "${keyPath}")"
-    if [[ "${mode}" =~ ^[0-7]+$ ]] && (( 8#${mode} & 8#077 )); then
-      echo "Warning: GitHub App private key file permissions are ${mode}, recommended 600: chmod 600 \"${keyPath}\"" >&2
-    fi
-    mode="$(gitops_bootstrap_file_mode "${keyDir}")"
-    if [[ "${mode}" =~ ^[0-7]+$ ]] && (( 8#${mode} & 8#077 )); then
-      echo "Warning: GitHub App private key directory permissions are ${mode}, recommended 700: chmod 700 \"${keyDir}\"" >&2
-    fi
-  fi
-
-  export GITHUB_APP_PRIVATE_KEY="${keyContent}"
-  GITHUB_APP_PRIVATE_KEY_SOURCE="file ${keyPath}"
-}
-
 # Template used to render the ArgoCD repository Secret
 GITOPS_BOOTSTRAP_REPO_SECRET_TEMPLATE="secret-github.yaml.j2"
 # Name used for the repository Secret when no Secret exists for the repository URL
@@ -312,18 +254,18 @@ AWS Secrets Manager Configuration:
 GitHub Repository Configuration:
       --github-url ${COLOR_YELLOW}APP_REPO_URL${TEXT_RESET}                        URL to the GitHub repository holding your ArgoCD applications
       --github-revision ${COLOR_YELLOW}APP_REPO_REVISION${TEXT_RESET}              Revision (branch or tag) of your application repository to use
-      --github-pat ${COLOR_YELLOW}APP_REPO_PAT${TEXT_RESET}                        Personal Access Token to access your GitHub repository (optional when using GitHub App)
+      --github-pat ${COLOR_YELLOW}APP_REPO_PAT${TEXT_RESET}                        Personal Access Token to access your GitHub repository. Only used when no GitHub App ID or Installation ID is provided
       --github-app-id ${COLOR_YELLOW}GITHUB_APP_ID${TEXT_RESET}                    GitHub App ID
       --github-app-installation-id ${COLOR_YELLOW}GITHUB_APP_INSTALLATION_ID${TEXT_RESET}  GitHub App Installation ID
-      --github-app-private-key ${COLOR_YELLOW}GITHUB_APP_PRIVATE_KEY${TEXT_RESET}      GitHub App private key PEM content (not a file path). Optional: when omitted, GITHUB_APP_PRIVATE_KEY_PATH is required
-      ${COLOR_YELLOW}GITHUB_APP_PRIVATE_KEY_PATH${TEXT_RESET}                          Environment variable only. Path to the GitHub App private key PEM file (paths with spaces are supported). Required when the private key content is not provided. The file must be outside any Git repository, with permissions 600 (directory 700; not checked for symlinks such as a mounted Kubernetes Secret)
+      --github-app-private-key ${COLOR_YELLOW}GITHUB_APP_PRIVATE_KEY${TEXT_RESET}      GitHub App private key PEM content (not a file path)
       --github-enterprise-api-url ${COLOR_YELLOW}GITHUB_ENTERPRISE_API_URL${TEXT_RESET}  GitHub Enterprise API base URL, e.g. https://github.ibm.com/api/v3 (GitHub App only, optional)
       --github-proxy ${COLOR_YELLOW}GITHUB_PROXY${TEXT_RESET}                    Optional proxy URL used by ArgoCD to access the GitHub repository
       --github-skip-server-verification ${COLOR_YELLOW}GITHUB_SKIP_SERVER_VERIFICATION${TEXT_RESET}  Skip TLS server verification, true or false (defaults to false)
       --github-ca-cert ${COLOR_YELLOW}GITHUB_CA_CERT${TEXT_RESET}                  CA certificate PEM content to trust for the GitHub host (optional, separate from the GitHub App private key)
 
-Authentication: when --github-pat is supplied it is used, otherwise --github-app-id, --github-app-installation-id and a private key are all required.
-The private key is taken from --github-app-private-key / GITHUB_APP_PRIVATE_KEY when set, otherwise it is read from the file named by GITHUB_APP_PRIVATE_KEY_PATH.
+Authentication: GitHub App authentication takes priority. Providing --github-app-id or --github-app-installation-id selects it and requires --github-app-id,
+--github-app-installation-id and --github-app-private-key to all be provided; incomplete credentials fail even when --github-pat is set.
+Otherwise --github-pat is used. When both are provided the GitHub App is used and the PAT is ignored.
 
 Other Commands:
   -h, --help                                            Show this help message
@@ -465,22 +407,29 @@ function gitops_bootstrap_noninteractive() {
     exit 1
   fi
 
-  # Preserve PAT authentication when supplied; otherwise require complete GitHub App credentials.
-  if [[ -z "${APP_REPO_PAT:-}" ]]; then
-    if [[ -z "${GITHUB_APP_ID:-}" || -z "${GITHUB_APP_INSTALLATION_ID:-}" ]]; then
-      echo 'Provide --github-pat or all of --github-app-id, --github-app-installation-id, and a private key (--github-app-private-key or GITHUB_APP_PRIVATE_KEY_PATH)'
+  # GitHub App authentication takes priority over a PAT. The private key is the PEM content in GITHUB_APP_PRIVATE_KEY.
+  # Supplying the App ID or the Installation ID selects GitHub App authentication, which then requires all three credentials
+  # (even when a PAT is present). A private key on its own does not select it, because it may come from a shared Secret.
+  if [[ -n "${GITHUB_APP_ID:-}" || -n "${GITHUB_APP_INSTALLATION_ID:-}" ]]; then
+    local missingAppCredentials=()
+    [[ -z "${GITHUB_APP_ID:-}" ]] && missingAppCredentials+=("--github-app-id")
+    [[ -z "${GITHUB_APP_INSTALLATION_ID:-}" ]] && missingAppCredentials+=("--github-app-installation-id")
+    [[ -z "${GITHUB_APP_PRIVATE_KEY:-}" ]] && missingAppCredentials+=("--github-app-private-key (GITHUB_APP_PRIVATE_KEY)")  # pragma: allowlist secret
+    if [[ ${#missingAppCredentials[@]} -gt 0 ]]; then
+      echo "GitHub App credentials are incomplete: --github-app-id, --github-app-installation-id and --github-app-private-key (GITHUB_APP_PRIVATE_KEY) are all required. Missing: ${missingAppCredentials[*]}"
       exit 1
     fi
-
-    if [[ -n "${GITHUB_APP_PRIVATE_KEY:-}" ]]; then  # pragma: allowlist secret
-      GITHUB_APP_PRIVATE_KEY_SOURCE="option or environment variable"
-      if ! gitops_bootstrap_is_pem_private_key "${GITHUB_APP_PRIVATE_KEY}"; then
-        echo 'GITHUB_APP_PRIVATE_KEY must contain the PEM content of the private key (not a file path); use GITHUB_APP_PRIVATE_KEY_PATH to read it from a file'
-        exit 1
-      fi
-    else
-      gitops_bootstrap_load_github_app_private_key || exit 1
+    export GITHUB_APP_PRIVATE_KEY="${GITHUB_APP_PRIVATE_KEY//$'\r'/}"
+    if ! gitops_bootstrap_is_pem_private_key "${GITHUB_APP_PRIVATE_KEY}"; then
+      echo 'GITHUB_APP_PRIVATE_KEY must contain the PEM content of the private key (not a file path)'
+      exit 1
     fi
+    export GITHUB_AUTH_METHOD="github-app"
+  elif [[ -n "${APP_REPO_PAT:-}" ]]; then
+    export GITHUB_AUTH_METHOD="pat"
+  else
+    echo 'Provide all of --github-app-id, --github-app-installation-id and --github-app-private-key (GITHUB_APP_PRIVATE_KEY), or --github-pat'
+    exit 1
   fi
 
   if [[ "${GITHUB_SKIP_SERVER_VERIFICATION:-false}" != "true" && "${GITHUB_SKIP_SERVER_VERIFICATION:-false}" != "false" ]]; then
@@ -577,11 +526,10 @@ function gitops_bootstrap() {
   echo_h2 "GitHub Repository" "    "
   echo_reset_dim "Repository URL ................. ${COLOR_MAGENTA}${APP_REPO_URL}"
   echo_reset_dim "Repository Revision ............ ${COLOR_MAGENTA}${APP_REPO_REVISION}"
-  if [[ -n "${APP_REPO_PAT:-}" ]]; then
+  if [[ "${GITHUB_AUTH_METHOD}" == "pat" ]]; then
     echo_reset_dim "Repository Authentication ...... ${COLOR_MAGENTA}Personal Access Token"
   else
     echo_reset_dim "Repository Authentication ...... ${COLOR_MAGENTA}GitHub App (${GITHUB_APP_ID})"
-    echo_reset_dim "Private Key .................... ${COLOR_MAGENTA}${GITHUB_APP_PRIVATE_KEY_SOURCE}"
     if [[ -n "${GITHUB_ENTERPRISE_API_URL:-}" ]]; then
       echo_reset_dim "Enterprise API URL ............. ${COLOR_MAGENTA}${GITHUB_ENTERPRISE_API_URL}"
     fi
