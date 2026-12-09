@@ -62,7 +62,7 @@ IBM Maximo Application Suite:
       --production-database-access-type ${COLOR_YELLOW}PRODUCTION_DATABASE_ACCESS_TYPE${TEXT_RESET}                                Production database access type (e.g., 'ITIC')
       --fvt-gitops-enabled ${COLOR_YELLOW}FVT_GITOPS_ENABLED${TEXT_RESET}                                                          Enable FVT GitOps testing (true/false)
       --fvt-gitops-enabled-apps ${COLOR_YELLOW}FVT_GITOPS_ENABLED_APPS${TEXT_RESET}                                                Comma-separated list of apps to enable for FVT GitOps testing (e.g., 'suite,manage')
-      --fvt-gitops-image-repo ${COLOR_YELLOW}FVT_GITOPS_IMAGE_REPO${TEXT_RESET}                                                    Image repository for the FVT GitOps image (optional, defaults to the Artifactory registry)
+      --fvt-gitops-image-repo ${COLOR_YELLOW}FVT_GITOPS_IMAGE_REPO${TEXT_RESET}                                                    Image repository for the FVT GitOps image (optional, defaults to 'private.icr.io/masdev/mas-devops/fvt-gitops')
       --fvt-gitops-image-tag ${COLOR_YELLOW}FVT_GITOPS_IMAGE_TAG${TEXT_RESET}                                                      Image tag for the FVT GitOps image (optional, defaults to 'latest')
 
       Below is a sample yaml file template representing manual_certs dictionary ( key: << value base64 encoded content of cert file >>) 
