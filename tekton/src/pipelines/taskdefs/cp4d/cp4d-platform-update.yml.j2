@@ -19,12 +19,6 @@
     # and thus does not need this explicit flag
     - name: skip_entitlement_key_flag
       value: "true"
-
-    # TODO: The role should look these up itself
-    - name: cpd_primary_storage_class
-      value: $(params.storage_class_rwx)
-    - name: cpd_metadata_storage_class
-      value: $(params.storage_class_rwo)
   taskRef:
     kind: Task
     name: mas-devops-cp4d

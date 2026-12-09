@@ -11,10 +11,6 @@
       value: "$(params.cpd_product_version)"
     - name: cpd_service_name
       value: spark
-    - name: cpd_service_storage_class
-      value: "$(params.storage_class_rwx)"
-    - name: cpd_service_block_storage_class
-      value: "$(params.storage_class_rwo)"
     - name: cp4d_update_spark
       value: $(params.cp4d_update_spark)
   taskRef:

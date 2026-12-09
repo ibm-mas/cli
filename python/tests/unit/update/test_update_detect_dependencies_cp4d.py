@@ -233,11 +233,10 @@ def test_detectCP4D_valid_upgrade_path_sets_params_and_returns_will_be_updated()
     GIVEN instance at "5.1.3" and catalog target "5.2.0"
     WHEN detectCP4D is called
     THEN ok=True, message contains "will be updated",
-         cp4d_update="true", cpd_product_version="5.2.0",
-         storage_class_rwx and storage_class_rwo set.
+         cp4d_update="true" and cpd_product_version="5.2.0".
     """
     stub = _makeStub(catalogCpdVersion="5.2.0")
-    _mockCpdApi(stub, [_cpdItem("ibm-cpd", "5.1.3", fileStorage="nfs-sc", blockStorage="rwo-sc")])
+    _mockCpdApi(stub, [_cpdItem("ibm-cpd", "5.1.3")])
 
     result = stub.detectCP4D()
 
@@ -245,8 +244,6 @@ def test_detectCP4D_valid_upgrade_path_sets_params_and_returns_will_be_updated()
     assert "needs to be updated" in result.message
     assert stub.getParam("cp4d_update") == "true"
     assert stub.getParam("cpd_product_version") == "5.2.0"
-    assert stub.getParam("storage_class_rwx") == "nfs-sc"
-    assert stub.getParam("storage_class_rwo") == "rwo-sc"
 
 
 def test_detectCP4D_already_at_target_returns_already_at_target():

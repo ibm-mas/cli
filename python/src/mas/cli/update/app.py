@@ -994,26 +994,6 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
                         ]
                     )
 
-                # Lookup the storage classes already used by CP4D
-                # TODO: this should be done by the Ansible role, but isn't
-                if "storageClass" in cpds[0]["spec"]:
-                    cpdFileStorage = cpds[0]["spec"]["storageClass"]
-                elif "fileStorageClass" in cpds[0]["spec"]:
-                    cpdFileStorage = cpds[0]["spec"]["fileStorageClass"]
-                else:
-                    return DetectResult(ok=False, message="Unable to determine the file storage class used in IBM Cloud Pak for Data")
-
-                if "zenCoreMetadbStorageClass" in cpds[0]["spec"]:
-                    cpdBlockStorage = cpds[0]["spec"]["zenCoreMetadbStorageClass"]
-                elif "blockStorageClass" in cpds[0]["spec"]:
-                    cpdBlockStorage = cpds[0]["spec"]["blockStorageClass"]
-                else:
-                    return DetectResult(ok=False, message="Unable to determine the block storage class used in IBM Cloud Pak for Data")
-
-                # Set the desired storage classes (the same ones already in use)
-                self.setParam("storage_class_rwx", cpdFileStorage)
-                self.setParam("storage_class_rwo", cpdBlockStorage)
-
                 # Set the desired target version
                 self.setParam("cpd_product_version", cpdTargetVersion)
                 self.setParam("cp4d_update", "true")
