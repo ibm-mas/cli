@@ -26,6 +26,7 @@ rules:
       - jdbccfgs
     verbs:
       - get
+      - list
       - create
       - patch
   - apiGroups:
@@ -33,5 +34,7 @@ rules:
     resources:
       - secrets
     verbs:
+      - get
+      - list
       - create
       - patch

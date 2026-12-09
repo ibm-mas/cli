@@ -38,23 +38,56 @@ rules:
       - get
       - list
 
-  # suite_upgrade waits for the Suite to be reconciled to the new version
+  # suite_upgrade and suite_config manage Suite and Workspace custom resources
   - apiGroups:
       - core.mas.ibm.com
     resources:
       - suites
+      - workspaces
     verbs:
       - get
+      - list
+      - create
+      - patch
+      - watch
 
-  # suite_verify looks up the superuser credentials
+  # suite_config and suite_verify read and apply configuration secrets, configmaps, and superuser credentials
   - apiGroups:
       - ""
     resources:
       - secrets
+      - configmaps
     verbs:
       - get
-    resourceNames:
-      - "{{ mas_instance_id }}-credentials-superuser"
+      - list
+      - create
+      - patch
+
+  # suite_config applies and updates core configurations (DRO, Mongo, SLS, Kafka, JDBC, etc.)
+  - apiGroups:
+      - config.mas.ibm.com
+    resources:
+      - jdbccfgs
+      - mongocfgs
+      - kafkacfgs
+      - slscfgs
+      - bascfgs
+      - idpcfgs
+      - smtpcfgs
+      - aicfgs
+      - appcfgs
+      - customizationarchivecfgs
+      - mcpicfgs
+      - objectstoragecfgs
+      - pushnotificationcfgs
+      - scimcfgs
+      - watsonstudiocfgs
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+      - watch
 
   # suite_verify looks up the admin route to print the login information
   - apiGroups:
@@ -63,5 +96,4 @@ rules:
       - routes
     verbs:
       - get
-    resourceNames:
-      - "{{ mas_instance_id }}-admin"
+      - list

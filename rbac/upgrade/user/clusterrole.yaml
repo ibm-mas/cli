@@ -36,7 +36,7 @@ rules:
     verbs:
       - list
 
-  # createNamespace() does a get before it tries to create, so the pipelines namespace must be readable
+  # During check or installation of OpenShift Pipelines, we check for existing namespaces and pipelines namespace
   - apiGroups:
       - ""
     resources:
@@ -44,6 +44,7 @@ rules:
     verbs:
       - get
     resourceNames:
+      - openshift-pipelines
       - mas-{{ mas_instance_id }}-pipelines
 
   # Visibility of "tasks.tekton.dev" CRD allows the CLI to detect whether OpenShift Pipelines has been installed
@@ -93,3 +94,15 @@ rules:
     verbs:
       - get
       - list
+
+  # On OCP >= 4.21, the CLI needs to enable the Pipelines console plugin by patching
+  # the cluster-scoped Console operator resource (consoles.operator.openshift.io/cluster)
+  - apiGroups:
+      - operator.openshift.io
+    resources:
+      - consoles
+    verbs:
+      - get
+      - patch
+    resourceNames:
+      - cluster
