@@ -2683,7 +2683,7 @@ class InstallApp(
         if not self.devMode:
             self.validateCatalogSource()
             self.licensePrompt()
-            self.setParam("db2u_kind", "db2ucluster")
+            self.setDB2DefaultKind()
 
         if self.installMcpi and not isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
             self.fatalError(f"--install-mcpi is only supported for MAS 9.2+ (selected channel: {self.getParam('mas_channel')})")
