@@ -465,10 +465,17 @@
 <h3 id="storage">Storage<a class="headerlink" href="#storage" title="Permanent link">¶</a></h3>
 <p>The provisioner does not configure any additional storage beyond the storage classes that OpenShift creates by default on AWS. Use <code>oc get storageclass</code> after provisioning to see what is available. Some MAS applications require ReadWriteMany (RWX) storage, which you must configure separately after provisioning.</p>
 <h2 id="provisioning-modes">Provisioning Modes<a class="headerlink" href="#provisioning-modes" title="Permanent link">¶</a></h2>
+<div class="admonition warning">
+<p class="admonition-title">Keep your cluster configuration files</p>
+<p>Provisioning saves the cluster's configuration files in <code>/opt/app-root/src/masconfig/sno/config/&lt;cluster-name&gt;/</code> inside the container. You need these files to uninstall the cluster later with <code>openshift-install destroy cluster</code>.</p>
+<p>The container is deleted when it exits (<code>--rm</code>), which also deletes these files. The examples below mount <code>~/masconfig</code> from your host so the files are kept. Back up this directory and keep it for the lifetime of the cluster.</p>
+</div>
 <h3 id="interactive-mode">Interactive Mode<a class="headerlink" href="#interactive-mode" title="Permanent link">¶</a></h3>
 <p>Interactive mode guides you through the provisioning process with prompts for all configuration options.</p>
-<pre><code class="language-bash">docker run -ti --rm --pull always \
+<pre><code class="language-bash">mkdir -p ~/masconfig
+docker run -ti --rm --pull always \
   -v ~/.pull-secret.json:/tmp/pull-secret.json:ro \
+  -v ~/masconfig:/opt/app-root/src/masconfig \
   quay.io/ibmmas/cli mas provision-aws
 </code></pre>
 <p>The interactive session will:</p>
@@ -491,8 +498,10 @@ export IPI_BASE_DOMAIN=example.com
 export CLUSTER_NAME=mas-aws-cluster
 export OCP_VERSION=latest-4.22
 
+mkdir -p ~/masconfig
 docker run -ti --rm --pull always \
   -v ~/.pull-secret.json:/tmp/pull-secret.json:ro \
+  -v ~/masconfig:/opt/app-root/src/masconfig \
   quay.io/ibmmas/cli mas provision-aws \
   -a $AWS_ACCESS_KEY_ID \
   -k $AWS_SECRET_ACCESS_KEY \
@@ -506,6 +515,7 @@ docker run -ti --rm --pull always \
 <p>For Single Node OpenShift (SNO), add <code>-s true</code>:</p>
 <pre><code class="language-bash">docker run -ti --rm --pull always \
   -v ~/.pull-secret.json:/tmp/pull-secret.json:ro \
+  -v ~/masconfig:/opt/app-root/src/masconfig \
   quay.io/ibmmas/cli mas provision-aws \
   -a $AWS_ACCESS_KEY_ID \
   -k $AWS_SECRET_ACCESS_KEY \
