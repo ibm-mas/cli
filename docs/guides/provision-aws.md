@@ -64,12 +64,19 @@ The provisioner does not configure any additional storage beyond the storage cla
 Provisioning Modes
 -------------------------------------------------------------------------------
 
+!!! warning "Keep your cluster configuration files"
+    Provisioning saves the cluster's configuration files in `/opt/app-root/src/masconfig/sno/config/<cluster-name>/` inside the container. You need these files to uninstall the cluster later with `openshift-install destroy cluster`.
+
+    The container is deleted when it exits (`--rm`), which also deletes these files. The examples below mount `~/masconfig` from your host so the files are kept. Back up this directory and keep it for the lifetime of the cluster.
+
 ### Interactive Mode
 Interactive mode guides you through the provisioning process with prompts for all configuration options.
 
 ```bash
+mkdir -p ~/masconfig
 docker run -ti --rm --pull always \
   -v ~/.pull-secret.json:/tmp/pull-secret.json:ro \
+  -v ~/masconfig:/opt/app-root/src/masconfig \
   quay.io/ibmmas/cli mas provision-aws
 ```
 
@@ -96,8 +103,10 @@ export IPI_BASE_DOMAIN=example.com
 export CLUSTER_NAME=mas-aws-cluster
 export OCP_VERSION=latest-4.22
 
+mkdir -p ~/masconfig
 docker run -ti --rm --pull always \
   -v ~/.pull-secret.json:/tmp/pull-secret.json:ro \
+  -v ~/masconfig:/opt/app-root/src/masconfig \
   quay.io/ibmmas/cli mas provision-aws \
   -a $AWS_ACCESS_KEY_ID \
   -k $AWS_SECRET_ACCESS_KEY \
@@ -114,6 +123,7 @@ For Single Node OpenShift (SNO), add `-s true`:
 ```bash
 docker run -ti --rm --pull always \
   -v ~/.pull-secret.json:/tmp/pull-secret.json:ro \
+  -v ~/masconfig:/opt/app-root/src/masconfig \
   quay.io/ibmmas/cli mas provision-aws \
   -a $AWS_ACCESS_KEY_ID \
   -k $AWS_SECRET_ACCESS_KEY \
