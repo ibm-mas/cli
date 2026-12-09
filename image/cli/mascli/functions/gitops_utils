@@ -857,6 +857,121 @@ function github_api_token() {
   fi
 }
 
+# Checks write access to one git remote with a dry-run push (nothing is sent). A dry-run push authenticates against
+# the receive-pack endpoint, so it fails if the repo does not exist or the credentials can not push to it, which
+# DNS or plain HTTP connectivity checks would not detect. Credentials are masked in the output.
+# usage: git_check_remote_push_access LABEL LOCAL_REPO_DIR REMOTE_NAME_OR_URL GIT_BRANCH [SECRET_TO_MASK]
+function git_check_remote_push_access() {
+  local LABEL="$1"
+  local REPO_DIR="$2"
+  local REMOTE="$3"
+  local BRANCH="$4"
+  local SECRET="$5"
+  local OUTPUT RC
+
+  # --force so a remote that is ahead (resolved later by pull --rebase) is not reported as a failure
+  OUTPUT=$(GIT_TERMINAL_PROMPT=0 git -C "${REPO_DIR}" push --dry-run --force --no-verify "${REMOTE}" "refs/heads/${BRANCH}:refs/heads/${BRANCH}" 2>&1)
+  RC=$?
+  if [[ ${RC} -ne 0 ]]; then
+    if [[ -n "${SECRET}" ]]; then
+      OUTPUT=${OUTPUT//"${SECRET}"/****}
+    fi
+    echo "$(logts) git_precheck: ERROR: ${LABEL} repository access check failed (rc: ${RC})"
+    echo "${OUTPUT}" | sed 's/^/    /'
+  fi
+  return ${RC}
+}
+
+# Pre-push validation, run once before a save/push operation pushes to the primary GHE repo (origin) and then
+# mirrors to the secondary GHEC repo (GHE_MIRROR_URL). Only runs when GHE_MIRROR_URL is set and non-empty, otherwise
+# it does nothing and returns 0, so the primary push behaves as it always has.
+# Both repos are always checked and every failure is reported, so a single run shows everything that needs fixing.
+# Returns 1 if either repo can not be pushed to, in which case the caller must not push to either remote.
+#
+# Environment variables:
+#   GHE_MIRROR_URL  - full https URL of the secondary repo, e.g. https://ibm.ghe.com/sw-gitops/maximo-test
+#   GHC_GITHUB_APP_ID and GHC_GITHUB_APP_PRIVATE_KEY - GitHub App of the secondary GitHub instance (preferred)
+#   GHC_GITHUB_PAT  - PAT for the secondary GitHub instance, used when the GitHub App is not configured
+#
+# usage: validate_gitops_push_access LOCAL_REPO_DIR GIT_BRANCH
+function validate_gitops_push_access() {
+  local REPO_DIR="$1"
+  local BRANCH="$2"
+
+  if [[ -z "${GHE_MIRROR_URL}" ]]; then
+    return 0
+  fi
+
+  echo ""
+  echo "$(logts) git_precheck: validating push access to the primary and secondary (GHE_MIRROR_URL) repositories before pushing"
+  echo "-------------------------------------------------"
+  local FAILED=0
+
+  # Primary repo: origin of the clone, using its configured credentials (GitHub App token refreshed, PAT or SSH)
+  local ORIGIN_URL ORIGIN_DISPLAY ORIGIN_SECRET
+  ORIGIN_URL=$(git -C "${REPO_DIR}" remote get-url origin 2> /dev/null)
+  ORIGIN_DISPLAY="${ORIGIN_URL}"
+  if [[ "${ORIGIN_URL}" == https://*@* ]]; then
+    ORIGIN_DISPLAY="https://${ORIGIN_URL#*@}"
+  fi
+  if ! github_refresh_origin_token "${REPO_DIR}"; then
+    echo "$(logts) git_precheck: ERROR: primary (${ORIGIN_DISPLAY}) repository access check failed, could not get credentials"
+    FAILED=1
+  else
+    ORIGIN_URL=$(git -C "${REPO_DIR}" remote get-url origin 2> /dev/null)
+    if [[ "${ORIGIN_URL}" =~ ^https://[^:@/]+:([^@/]+)@ ]]; then
+      ORIGIN_SECRET="${BASH_REMATCH[1]}"
+    fi
+    if git_check_remote_push_access "primary (${ORIGIN_DISPLAY})" "${REPO_DIR}" origin "${BRANCH}" "${ORIGIN_SECRET}"; then
+      echo "$(logts) git_precheck: primary (${ORIGIN_DISPLAY}) repository access OK"
+    else
+      FAILED=1
+    fi
+  fi
+
+  # Secondary repo: GHE_MIRROR_URL, using the GHC GitHub App if configured, otherwise GHC_GITHUB_PAT
+  local MIRROR_URL="${GHE_MIRROR_URL%/}"
+  local MIRROR_LABEL="secondary (${MIRROR_URL})"
+  local MIRROR_HOST MIRROR_ORG MIRROR_REPO MIRROR_SECRET MIRROR_AUTH_URL
+  if [[ ! "${MIRROR_URL}" =~ ^https://([^/]+)/([^/]+)/([^/]+)$ ]]; then
+    echo "$(logts) git_precheck: ERROR: ${MIRROR_LABEL} repository access check failed, can not read host/org/repo from GHE_MIRROR_URL"
+    FAILED=1
+  else
+    MIRROR_HOST=${BASH_REMATCH[1]}
+    MIRROR_ORG=${BASH_REMATCH[2]}
+    MIRROR_REPO=${BASH_REMATCH[3]%.git}
+    if [[ -n "${GHC_GITHUB_APP_ID}" && -n "${GHC_GITHUB_APP_PRIVATE_KEY}" ]]; then
+      MIRROR_SECRET=$(github_app_get_token "${MIRROR_HOST}" "${MIRROR_ORG}" "${MIRROR_REPO}" "${GHC_GITHUB_APP_ID}" "${GHC_GITHUB_APP_PRIVATE_KEY}")
+      if [[ -n "${MIRROR_SECRET}" ]]; then
+        MIRROR_AUTH_URL="https://x-access-token:${MIRROR_SECRET}@${MIRROR_HOST}/${MIRROR_ORG}/${MIRROR_REPO}.git"
+      else
+        echo "$(logts) git_precheck: ERROR: ${MIRROR_LABEL} repository access check failed, no GitHub App token (GHC_GITHUB_APP_ID=${GHC_GITHUB_APP_ID})"
+        FAILED=1
+      fi
+    elif [[ -n "${GHC_GITHUB_PAT}" ]]; then
+      MIRROR_SECRET="${GHC_GITHUB_PAT}"
+      MIRROR_AUTH_URL="https://git:${MIRROR_SECRET}@${MIRROR_URL#https://}"
+    else
+      echo "$(logts) git_precheck: ERROR: ${MIRROR_LABEL} repository access check failed, neither the GitHub App (GHC_GITHUB_APP_ID, GHC_GITHUB_APP_PRIVATE_KEY) nor GHC_GITHUB_PAT is set"
+      FAILED=1
+    fi
+
+    if [[ -n "${MIRROR_AUTH_URL}" ]]; then
+      if git_check_remote_push_access "${MIRROR_LABEL}" "${REPO_DIR}" "${MIRROR_AUTH_URL}" "${BRANCH}" "${MIRROR_SECRET}"; then
+        echo "$(logts) git_precheck: ${MIRROR_LABEL} repository access OK"
+      else
+        FAILED=1
+      fi
+    fi
+  fi
+
+  if [[ ${FAILED} -ne 0 ]]; then
+    echo "$(logts) git_precheck: ERROR: repository access validation failed, not pushing to any remote"
+    return 1
+  fi
+  return 0
+}
+
 function clone_target_git_repo() {
   GITHUB_HOST=$1
   GITHUB_ORG=$2
@@ -942,6 +1057,13 @@ function save_to_target_git_repo() {
     echo "$(logts) git commit -m \"$COMMIT_MSG\""
     echo "-------------------------------------------------"
     git commit -m "$COMMIT_MSG" || exit 1
+
+    # Validate access to the primary and secondary (GHE_MIRROR_URL) repos once, before any push to either
+    if ! validate_gitops_push_access "$PWD" "$GIT_BRANCH"; then
+      echo "git: Pre-push repository access validation failed for branch $GIT_BRANCH, nothing was pushed, exit with error"
+      exit 1
+    fi
+
     retries=5
     interval=30
     index=0
@@ -1510,6 +1632,15 @@ function git_push_with_retries {
 
   GITOPS_REPO_DIR="${LOCAL_DIR}/${GITHUB_REPO}"
 
+  # Validate access to the primary and secondary (GHE_MIRROR_URL) repos once, before any push to either.
+  # Returns 2 when the validation fails so callers can tell nothing was pushed.
+  if ! validate_gitops_push_access "${GITOPS_REPO_DIR}" "${GIT_BRANCH}"; then
+    echo ""
+    echo "git_push_with_retries: pre-push repository access validation failed, nothing was pushed"
+    echo "================================================="
+    return 2
+  fi
+
   for (( c=1; c<="${RETRIES}"; c++ )); do
 
     echo
@@ -1640,6 +1771,11 @@ function save_and_unlock_target_git_repo {
   fi
 
   git_push_with_retries "${GITHUB_REPO}" "${GIT_BRANCH}" "${LOCAL_DIR}"
+  PUSH_RC=$?
+  if [[ ${PUSH_RC} -eq 2 ]]; then
+    # Pre-push access validation failed and nothing was pushed, fail instead of continuing (exit trap unlocks the repo)
+    exit ${PUSH_RC}
+  fi
 
 
   # unlock_git_repo exit trap function registered in clone_and_lock_target_git_repo
