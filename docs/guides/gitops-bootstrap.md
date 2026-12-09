@@ -40,7 +40,7 @@ The private key is supplied as **PEM content** in the `GITHUB_APP_PRIVATE_KEY` e
 Prefer the environment variable over the option, because command-line arguments are visible in shell history and the process list:
 
 ```bash
-export GITHUB_APP_PRIVATE_KEY="$(cat /secure/location/github-app-key.pem)"
+export GITHUB_APP_PRIVATE_KEY="$(cat /secure/location/github-app-key.pem)" # pragma: allowlist secret
 
 mas gitops-bootstrap \
   --account-id <account> \
@@ -90,7 +90,7 @@ The private key is **never a pipeline parameter** or a command-line argument. Th
 - **Provisioning:** this repository only consumes `secure-properties`; it does not create it or define its keys. The Secret, including the `GITHUB_APP_PRIVATE_KEY` key, must be provisioned in the PipelineRun namespace by the owner of that deployment (outside this repository). GitHub App authentication through the Tekton pipeline is only usable once that key exists in the target namespace.
 - **Format:** the value must be the PEM text with **real newlines**. A value that holds the characters `\n` instead of line breaks is rejected with `GITHUB_APP_PRIVATE_KEY must contain the PEM content of the private key`. The CLI does not unescape `\n`, so the Secret owner must store the key unescaped.
 - **Missing key:** because the Secret is optional, a missing Secret or key is not reported by Tekton. Providing the App ID or Installation ID without the key makes the Task fail with `GitHub App credentials are incomplete ... Missing: --github-app-private-key (GITHUB_APP_PRIVATE_KEY)`.
-- **Shared Secret:** a `GITHUB_APP_PRIVATE_KEY` that is present without the App ID or Installation ID is ignored and the PAT is used.
+- **Shared Secret:** a `GITHUB_APP_PRIVATE_KEY` that is present without the App ID or Installation ID is ignored and the PAT is used. <!-- pragma: allowlist secret -->
 
 !!! warning "Compatibility"
     The `github_app_private_key_secret` parameter (and the `github-app-private-key` Secret mounted at `/etc/github-app`) existed only on unreleased branches of this repository and is not on `master`. A PipelineRun maintained outside this repository that still sets `github_app_private_key_secret` will be rejected by Tekton because the parameter is no longer declared. Remove the parameter from such PipelineRuns and move the key into `secure-properties` as `GITHUB_APP_PRIVATE_KEY`.

@@ -21,9 +21,7 @@ nav:
   - "Install and Configure":
       - "Install": guides/install.md
       - "Uninstall": guides/uninstall.md
-      - "Configure MCPI": commands/configure-mcpi.md
-      - "OIDC Config Tool": commands/configtool-oidc.md
-      - "GitOps Bootstrap": commands/gitops-bootstrap.md
+      - "GitOps Bootstrap": guides/gitops-bootstrap.md
       - "Pre-Install RBAC": guides/pre-install.md
       - "Configure MCPI": guides/configure-mcpi.md
       - "OIDC Config Tool": guides/configtool-oidc.md
