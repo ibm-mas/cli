@@ -60,6 +60,11 @@ Watsonx :
 --aiservice-watsonx-version ${COLOR_YELLOW}AISERVICE_WATSONX_VERSION${TEXT_RESET}                      Version of Watsonx.ai being used
 --aiservice-watsonx-username ${COLOR_YELLOW}AISERVICE_WATSONX_USERNAME${TEXT_RESET}                    Username for Watsonx.ai access
 
+LLM:
+--llm-model-id ${COLOR_YELLOW}LLM_MODEL_ID${TEXT_RESET}                                                Model ID for the generic LLM provider
+--llm-api-format ${COLOR_YELLOW}LLM_API_FORMAT${TEXT_RESET}                                            API format used by the generic LLM provider
+--llm-provider ${COLOR_YELLOW}LLM_PROVIDER${TEXT_RESET}                                                Generic LLM provider name
+
 Storage :
 --aiservice-storage-provider ${COLOR_YELLOW}AISERVICE_STORAGE_PROVIDER${TEXT_RESET}                    The storage provider used by AI Service (e.g., S3, MinIO)
 --aiservice-storage-region ${COLOR_YELLOW}AISERVICE_STORAGE_REGION${TEXT_RESET}                        Storage region used in STORAGE (if applicable)
@@ -120,6 +125,10 @@ function gitops_aiservice_tenant_noninteractive() {
   export TENANT_ENTITLEMENT_END_DATE=${TENANT_ENTITLEMENT_END_DATE:-"2049-11-11"}
   # -- SLS Defaults
   export AISERVICE_SLS_SUBSCRIPTION_ID=${AISERVICE_SLS_SUBSCRIPTION_ID:-"001"}
+  # -- LLM Defaults
+  export LLM_MODEL_ID=${LLM_MODEL_ID:-""}
+  export LLM_API_FORMAT=${LLM_API_FORMAT:-""}
+  export LLM_PROVIDER=${LLM_PROVIDER:-""}
   # -- STORAGE Defaults
   export AISERVICE_STORAGE_REGION=${AISERVICE_STORAGE_REGION:-""}
 
@@ -231,6 +240,15 @@ function gitops_aiservice_tenant_noninteractive() {
         ;;
       --aiservice-watsonx-username)
         export AISERVICE_WATSONX_USERNAME=$1 && shift
+        ;;
+      --llm-model-id)
+        export LLM_MODEL_ID=$1 && shift
+        ;;
+      --llm-api-format)
+        export LLM_API_FORMAT=$1 && shift
+        ;;
+      --llm-provider)
+        export LLM_PROVIDER=$1 && shift
         ;;
       --aiservice-operator-log-level)
         export AISERVICE_OPERATOR_LOG_LEVEL=$1 && shift
@@ -451,6 +469,10 @@ fi
   echo_reset_dim "watsonx.ai instance ID ......................................... ${COLOR_MAGENTA}${AISERVICE_WATSONX_INSTANCE_ID}"
   echo_reset_dim "watsonx.ai version ............................................. ${COLOR_MAGENTA}${AISERVICE_WATSONX_VERSION}"
   echo_reset_dim "watsonx.ai username ............................................ ${COLOR_MAGENTA}${AISERVICE_WATSONX_USERNAME}"
+  # -- LLM
+  echo_reset_dim "LLM model ID ................................................... ${COLOR_MAGENTA}${LLM_MODEL_ID}"
+  echo_reset_dim "LLM API format ................................................. ${COLOR_MAGENTA}${LLM_API_FORMAT}"
+  echo_reset_dim "LLM provider ................................................... ${COLOR_MAGENTA}${LLM_PROVIDER}"
   echo_reset_dim "Aiservice operator log level ................................... ${COLOR_MAGENTA}${AISERVICE_OPERATOR_LOG_LEVEL}"
   # -- STORAGE
   echo_reset_dim "SSL enabled .................................................... ${COLOR_MAGENTA}${AISERVICE_STORAGE_SSL}"
