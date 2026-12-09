@@ -16,7 +16,7 @@ nav:
       - "Airgap Configuration": guides/configure-airgap.md
   - "Image Mirroring":
       - "Private Registry": guides/private-registry.md
-      - "Image Mirroring (Red Hat)": commands/mirror-redhat-images.md
+      - "Image Mirroring (Red Hat)": guides/mirror-redhat-images.md
       - "Image Mirroring (v2)": guides/mirroring-v2.md
   - "Install and Configure":
       - "Install": guides/install.md
@@ -24,6 +24,9 @@ nav:
       - "Configure MCPI": commands/configure-mcpi.md
       - "OIDC Config Tool": commands/configtool-oidc.md
       - "GitOps Bootstrap": commands/gitops-bootstrap.md
+      - "Pre-Install RBAC": guides/pre-install.md
+      - "Configure MCPI": guides/configure-mcpi.md
+      - "OIDC Config Tool": guides/configtool-oidc.md
       - "AI Service Install": guides/aiservice-install.md
   - "Update and Upgrade":
       - "Update": guides/update.md
@@ -32,7 +35,7 @@ nav:
       - "Backup": guides/backup.md
       - "Restore": guides/restore.md
   - "Troubleshooting":
-      - "Debug": commands/debug.md
+      - "Debug": guides/debug.md
       - "Must-Gather": guides/must-gather.md
   - "Examples":
       - "EAM Migration": examples/eam-migration.md
@@ -110,8 +113,14 @@ plugins:
         "commands/setup-registry.md": "guides/private-registry.md"
         "commands/teardown-registry.md": "guides/private-registry.md"
         "commands/uninstall.md": "guides/uninstall.md"
+        "guides/backup-restore.md": "guides/backup.md"
         "commands/backup.md": "guides/backup.md"
         "commands/restore.md": "guides/restore.md"
+        "commands/pre-install.md": "guides/pre-install.md"
+        "commands/configure-mcpi.md": "guides/configure-mcpi.md"
+        "commands/configtool-oidc.md": "guides/configtool-oidc.md"
+        "commands/debug.md": "guides/debug.md"
+        "commands/mirror-redhat-images.md": "guides/mirror-redhat-images.md"
         "commands/must-gather.md": "guides/must-gather.md"
   - glightbox:
       shadow: true
