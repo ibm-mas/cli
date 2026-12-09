@@ -53,3 +53,11 @@ rules:
     resourceNames:
       - ibm-entitlement
 
+  # The CLI inspects essential roles in the core namespace to verify minimal mode
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    verbs:
+      - get
+

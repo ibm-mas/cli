@@ -106,3 +106,13 @@ rules:
       - patch
     resourceNames:
       - cluster
+
+  # The CLI inspects instance ClusterRoles to detect the existing permission mode (cluster vs namespaced vs minimal)
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    verbs:
+      - get
+    resourceNames:
+      - mas:{{ mas_instance_id }}:core:coreapi

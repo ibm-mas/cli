@@ -28,3 +28,13 @@ rules:
       - get
       - list
 
+  # The CLI inspects the marketplace role to distinguish namespaced mode from minimal mode
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    verbs:
+      - get
+    resourceNames:
+      - mas:{{ mas_instance_id }}:core:coreapi:openshift-marketplace
+
