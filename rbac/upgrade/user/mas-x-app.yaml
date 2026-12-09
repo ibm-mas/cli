@@ -20,19 +20,26 @@ rules:
       - apps.mas.ibm.com
     resources:
       - assistapps
+      - assistworkspaces
       - facilitiesapps
+      - facilitiesworkspaces
       - manageapps
       - manageworkspaces
       - monitorapps
+      - monitorworkspaces
       - optimizerapps
+      - optimizerworkspaces
       - predictapps
+      - predictworkspaces
       - visualinspectionapps
+      - visualinspectionappworkspaces
     verbs:
       - get
   - apiGroups:
       - iot.ibm.com
     resources:
       - iots
+      - iotworkspaces
     verbs:
       - get
 ---

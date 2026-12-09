@@ -26,4 +26,5 @@ rules:
       - packagemanifests
     verbs:
       - get
+      - list
 
