@@ -1,6 +1,7 @@
 # Why are these suites disruptive?
 # - smtp: only test_smtpcfg is disruptive - deletes and recreates SMTPCfg multiple times
 # - trustcas: changes Suite config and verifies using SCIM whether defult CAs are included (or not) in the truststore
+# - pathbasedrouting: non-disruptive (read-only route domain check)
 # - adoptionusagemetering: I can't see anything disruptive happening in this suite at all !?
 # - coreidp-ldap: reconfigures MAS IDP multiple times
 # - coreidp-saml: reconfigures MAS IDP multiple times
@@ -54,7 +55,19 @@
   runAfter:
     - authservice
 
-# 5. coreidp-ldap
+# 5. pathbasedrouting
+# -------------------------------------------------------------------------
+# Read-only check that core Routes use the PBR domain (skipped unless routingMode is "path").
+- name: pathbasedrouting
+  {{ lookup('template', 'taskdefs/fvt-core/common/taskref.yml.j2') | indent(2) }}
+  params:
+    - name: fvt_test_suite
+      value: pathbasedrouting
+    {{ lookup('template', 'taskdefs/fvt-core/common/params.yml.j2') | indent(4) }}
+  runAfter:
+    - authservice
+
+# 6. coreidp-ldap
 # -------------------------------------------------------------------------
 - name: coreidp-ldap
   {{ lookup('template', 'taskdefs/fvt-core/common/taskref.yml.j2') | indent(2) }}
@@ -66,8 +79,9 @@
     - smtp
     - core-trustcas
     - adoptionusagemetering
+    - pathbasedrouting
 
-# 6. coreidp-saml
+# 7. coreidp-saml
 # -------------------------------------------------------------------------
 - name: coreidp-saml
   {{ lookup('template', 'taskdefs/fvt-core/common/taskref.yml.j2') | indent(2) }}
@@ -78,7 +92,7 @@
   runAfter:
     - coreidp-ldap
 
-# 7. coreidp-saml-ui
+# 8. coreidp-saml-ui
 # -------------------------------------------------------------------------
 - name: coreidp-saml-ui
   {{ lookup('template', 'taskdefs/fvt-core/common/taskref.yml.j2') | indent(2) }}
@@ -89,7 +103,7 @@
   runAfter:
     - coreidp-saml
 
-# 8. coreidp-oidc
+# 9. coreidp-oidc
 # -------------------------------------------------------------------------
 - name: coreidp-oidc
   {{ lookup('template', 'taskdefs/fvt-core/common/taskref.yml.j2') | indent(2) }}
@@ -100,7 +114,7 @@
   runAfter:
     - coreidp-saml-ui
 
-# 9. coreidp-ssoconfig
+# 10. coreidp-ssoconfig
 # -------------------------------------------------------------------------
 - name: coreidp-ssoconfig
   {{ lookup('template', 'taskdefs/fvt-core/common/taskref.yml.j2') | indent(2) }}
@@ -111,7 +125,7 @@
   runAfter:
     - coreidp-oidc
 
-# 10. licensingapi
+# 11. licensingapi
 # -------------------------------------------------------------------------
 - name: licensingapi
   {{ lookup('template', 'taskdefs/fvt-core/common/taskref.yml.j2') | indent(2) }}
@@ -122,7 +136,7 @@
   runAfter:
     - coreidp-ssoconfig
 
-# 11. usagebilling
+# 12. usagebilling
 # -------------------------------------------------------------------------
 - name: usagebilling
   {{ lookup('template', 'taskdefs/fvt-core/common/taskref.yml.j2') | indent(2) }}
@@ -138,7 +152,7 @@
     - name: pod-templates
       workspace: shared-pod-templates
 
-# 12. operatormaturity
+# 13. operatormaturity
 # -------------------------------------------------------------------------
 - name: operatormaturity
   {{ lookup('template', 'taskdefs/fvt-core/common/taskref.yml.j2') | indent(2) }}
