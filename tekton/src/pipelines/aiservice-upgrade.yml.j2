@@ -31,6 +31,37 @@ spec:
       default: "False"
       description: Skip performing compatiblity checks before upgrade
 
+    # 3. LLM provider (optional, merged into the existing tenant secrets)
+    # -------------------------------------------------------------------------
+    - name: aiservice_llm_provider
+      type: string
+      description: LLM provider name for IBM Maximo AI Service
+      default: ""
+    - name: aiservice_llm_api_format
+      type: string
+      description: LLM provider API format for IBM Maximo AI Service
+      default: ""
+    - name: aiservice_llm_model_id
+      type: string
+      description: LLM model ID for IBM Maximo AI Service
+      default: ""
+    - name: aiservice_llm_client_id
+      type: string
+      description: LLM provider OAuth client ID for IBM Maximo AI Service
+      default: ""
+    - name: aiservice_llm_client_secret
+      type: string
+      description: LLM provider OAuth client secret for IBM Maximo AI Service
+      default: ""
+    - name: aiservice_llm_refresh_token
+      type: string
+      description: LLM provider OAuth refresh token for IBM Maximo AI Service
+      default: ""
+    - name: aiservice_watsonxai_url
+      type: string
+      description: Base URL of the LLM provider, written to the wx_url key
+      default: ""
+
   tasks:
     - name: pipeline-start
       timeout: "0"
@@ -80,6 +111,20 @@ spec:
           value: $(params.aiservice_channel)
         - name: skip_compatibility_check
           value: $(params.skip_compatibility_check)
+        - name: aiservice_llm_provider
+          value: $(params.aiservice_llm_provider)
+        - name: aiservice_llm_api_format
+          value: $(params.aiservice_llm_api_format)
+        - name: aiservice_llm_model_id
+          value: $(params.aiservice_llm_model_id)
+        - name: aiservice_llm_client_id
+          value: $(params.aiservice_llm_client_id)
+        - name: aiservice_llm_client_secret
+          value: $(params.aiservice_llm_client_secret)
+        - name: aiservice_llm_refresh_token
+          value: $(params.aiservice_llm_refresh_token)
+        - name: aiservice_watsonxai_url
+          value: $(params.aiservice_watsonxai_url)
       taskRef:
         kind: Task
         name: mas-devops-aiservice-upgrade

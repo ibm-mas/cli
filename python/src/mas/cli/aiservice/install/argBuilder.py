@@ -174,6 +174,14 @@ AISERVICE_INSTALL_COMMAND_ARGS = [
     CommandArg(dest="aiservice_watsonxai_username"),
     CommandArg(dest="aiservice_watsonxai_version"),
     CommandArg(dest="aiservice_watsonxai_on_prem"),
+    # LLM Provider
+    # -----------------------------------------------------------------------------
+    CommandArg(dest="aiservice_llm_provider"),
+    CommandArg(dest="aiservice_llm_api_format"),
+    CommandArg(dest="aiservice_llm_model_id"),
+    CommandArg(dest="aiservice_llm_client_id"),
+    CommandArg(dest="aiservice_llm_client_secret", env_var="AISERVICE_LLM_CLIENT_SECRET"),
+    CommandArg(dest="aiservice_llm_refresh_token", env_var="AISERVICE_LLM_REFRESH_TOKEN"),
     # Tenant Entitlement
     # -----------------------------------------------------------------------------
     CommandArg(dest="tenant_entitlement_type"),
