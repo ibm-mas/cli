@@ -41,6 +41,12 @@ llmArgGroup.add_argument(
     required=False,
     help="API format the LLM provider speaks, for example 'openai' (used together with --llm-provider)",
 )
+llmArgGroup.add_argument(
+    "--watsonxai-url",
+    dest="aiservice_watsonxai_url",
+    required=False,
+    help="Base URL of the LLM provider endpoint, stored in the existing wx_url key (used together with --llm-provider)",
+)
 llmArgGroup.add_argument("--llm-model-id", dest="aiservice_llm_model_id", required=False, help="Model ID to use with the LLM provider")
 llmArgGroup.add_argument("--llm-client-id", dest="aiservice_llm_client_id", required=False, help="OAuth client ID for the LLM provider")
 llmArgGroup.add_argument("--llm-client-secret", dest="aiservice_llm_client_secret", required=False, help="OAuth client secret for the LLM provider")

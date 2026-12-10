@@ -46,7 +46,7 @@ def _run(app, argv, current_channel="9.2.x"):
 
 def test_help_lists_llm_options():
     helpText = upgradeArgParser.format_help()
-    for flag in ["--llm-provider", "--llm-api-format", "--llm-model-id", "--llm-client-id", "--llm-client-secret", "--llm-refresh-token"]:
+    for flag in ["--llm-provider", "--llm-api-format", "--watsonxai-url", "--llm-model-id", "--llm-client-id", "--llm-client-secret", "--llm-refresh-token"]:
         assert flag in helpText
 
 
@@ -55,6 +55,17 @@ def test_upgrade_without_llm_options_sends_no_llm_params(upgrade_app):
     params = mock_launch.call_args[1]["params"]
     assert params["aiservice_channel"] == "9.3.x-feature"
     assert [name for name in params if name.startswith("aiservice_llm_")] == []
+    assert "aiservice_watsonxai_url" not in params
+
+
+def test_upgrade_sends_provider_url(upgrade_app):
+    mock_launch = _run(upgrade_app, BASE_ARGS + ["--llm-provider", "geap", "--watsonxai-url", "https://geap.example.com"])
+    assert mock_launch.call_args[1]["params"]["aiservice_watsonxai_url"] == "https://geap.example.com"
+
+
+def test_upgrade_url_requires_provider(upgrade_app):
+    with pytest.raises(SystemExit):
+        _run(upgrade_app, BASE_ARGS + ["--watsonxai-url", "https://geap.example.com"])
 
 
 def test_upgrade_9_2_to_9_3_with_geap(upgrade_app):

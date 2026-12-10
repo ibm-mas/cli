@@ -57,6 +57,10 @@ spec:
       type: string
       description: LLM provider OAuth refresh token for IBM Maximo AI Service
       default: ""
+    - name: aiservice_watsonxai_url
+      type: string
+      description: Base URL of the LLM provider, written to the wx_url key
+      default: ""
 
   tasks:
     - name: pipeline-start
@@ -119,6 +123,8 @@ spec:
           value: $(params.aiservice_llm_client_secret)
         - name: aiservice_llm_refresh_token
           value: $(params.aiservice_llm_refresh_token)
+        - name: aiservice_watsonxai_url
+          value: $(params.aiservice_watsonxai_url)
       taskRef:
         kind: Task
         name: mas-devops-aiservice-upgrade

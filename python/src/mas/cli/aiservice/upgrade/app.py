@@ -28,6 +28,16 @@ from kubernetes.dynamic.exceptions import ResourceNotFoundError
 
 logger = logging.getLogger(__name__)
 
+LLM_PARAMS = [
+    "aiservice_llm_provider",
+    "aiservice_llm_api_format",
+    "aiservice_watsonxai_url",
+    "aiservice_llm_model_id",
+    "aiservice_llm_client_id",
+    "aiservice_llm_client_secret",
+    "aiservice_llm_refresh_token",
+]
+
 
 class AiServiceUpgradeApp(BaseApp):
     def upgrade(self, argv):
@@ -48,14 +58,7 @@ class AiServiceUpgradeApp(BaseApp):
 
         # LLM provider settings: only rendered into the PipelineRun when set —
         # the pipeline's own defaults (empty) leave the tenant secrets untouched
-        for llmParam in [
-            "aiservice_llm_provider",
-            "aiservice_llm_api_format",
-            "aiservice_llm_model_id",
-            "aiservice_llm_client_id",
-            "aiservice_llm_client_secret",
-            "aiservice_llm_refresh_token",
-        ]:
+        for llmParam in LLM_PARAMS:
             if getattr(args, llmParam, None):
                 self.setParam(llmParam, getattr(args, llmParam))
 
@@ -136,19 +139,20 @@ class AiServiceUpgradeApp(BaseApp):
             if self.yesOrNo("Configure an LLM provider"):
                 self.promptForString("LLM provider, e.g. geap (optional)", "aiservice_llm_provider")
                 self.promptForString("LLM API format, e.g. openai (optional)", "aiservice_llm_api_format")
+                self.promptForString("LLM base URL of the new provider (optional)", "aiservice_watsonxai_url")
                 self.promptForString("LLM model ID (optional)", "aiservice_llm_model_id")
                 self.promptForString("LLM OAuth client ID (optional)", "aiservice_llm_client_id")
                 self.promptForString("LLM OAuth client secret (optional)", "aiservice_llm_client_secret", isPassword=True)
                 self.promptForString("LLM OAuth refresh token (optional)", "aiservice_llm_refresh_token", isPassword=True)
 
         # Empty answers must not be sent to the pipeline: drop them so nothing is blanked out
-        for llmParam in [p for p in self.params if p.startswith("aiservice_llm_") and not self.params[p]]:
+        for llmParam in [p for p in LLM_PARAMS if p in self.params and not self.params[p]]:
             del self.params[llmParam]
 
         llmOAuth = [self.params.get(p) for p in ["aiservice_llm_client_id", "aiservice_llm_client_secret", "aiservice_llm_refresh_token"]]
         if any(llmOAuth) and not all(llmOAuth):
             self.fatalError("--llm-client-id, --llm-client-secret and --llm-refresh-token must all be provided together")
-        if any(p.startswith("aiservice_llm_") for p in self.params) and "aiservice_llm_provider" not in self.params:
+        if any(p in self.params for p in LLM_PARAMS) and "aiservice_llm_provider" not in self.params:
             self.fatalError("--llm-provider is required when any other LLM option is set")
 
         if not self.licenseAccepted and not self.devMode:
@@ -172,6 +176,8 @@ class AiServiceUpgradeApp(BaseApp):
                 print_formatted_text(
                     HTML(f"<LightSlateGrey>LLM API Format ......................... {self.params['aiservice_llm_api_format']}</LightSlateGrey>")
                 )
+            if "aiservice_watsonxai_url" in self.params:
+                print_formatted_text(HTML(f"<LightSlateGrey>LLM Base URL .......................... {self.params['aiservice_watsonxai_url']}</LightSlateGrey>"))
             if "aiservice_llm_model_id" in self.params:
                 print_formatted_text(HTML(f"<LightSlateGrey>LLM Model ID ........................... {self.params['aiservice_llm_model_id']}</LightSlateGrey>"))
             if "aiservice_llm_client_id" in self.params:

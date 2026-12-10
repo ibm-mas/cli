@@ -37,6 +37,9 @@ spec:
     - name: aiservice_llm_refresh_token
       type: string
       default: ""
+    - name: aiservice_watsonxai_url
+      type: string
+      default: ""
 
   stepTemplate:
     env:
@@ -62,6 +65,8 @@ spec:
         value: $(params.aiservice_llm_client_secret)
       - name: AISERVICE_LLM_REFRESH_TOKEN
         value: $(params.aiservice_llm_refresh_token)
+      - name: AISERVICE_WATSONXAI_URL
+        value: $(params.aiservice_watsonxai_url)
   steps:
     - name: aiservice-upgrade
       command:
