@@ -185,6 +185,7 @@ class MirrorTestHelper:
                 "aiservice_tenant_version": {"9.1.x": "9.1.0"},
                 "odh_version": "2.32.0",
                 "minio_extras_version": "1.0.0",
+                "minio_version": "RELEASE.2025-06-13T11-33-47Z",
                 "dd_version": "1.0.0",
                 "mongo_extras_version_default": "6.0.0",
                 "couchdb_version": "1.0.13",
@@ -208,8 +209,6 @@ class MirrorTestHelper:
                 "redis_version": "1.3.1",
                 # CP4D Spark version key
                 "spark_version": "11.0.0+20250604.163055.2097",
-                # CP4D Cognos version key
-                "cognos_version": "28.0.0+20250515.175459.10054",
             }
 
         # Mock YAML config file content

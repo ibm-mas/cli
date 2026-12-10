@@ -19,44 +19,6 @@ metadata:
   name: mas:{{ mas_instance_id }}:install-pipeline:ibm-cpd-operators
   namespace: ibm-cpd-operators
 rules:
-  # Cloud Pak for Data operator installation
-  - apiGroups:
-      - operators.coreos.com
-    resources:
-      - installplans
-      - operatorgroups
-      - subscriptions
-    verbs:
-      - get
-      - list
-      - create
-      - patch
-  # IBM entitlement key secret and service accounts
-  - apiGroups:
-      - ""
-    resources:
-      - secrets
-      - serviceaccounts
-    verbs:
-      - get
-      - list
-      - create
-      - patch
-      - update
-  # CPD operators need to create RBAC resources
-  - apiGroups:
-      - rbac.authorization.k8s.io
-    resources:
-      - roles
-      - rolebindings
-    verbs:
-      - get
-      - list
-      - create
-      - patch
-      - update
-      - delete
-  # Grant wildcard permissions that CPD operators need to delegate
   - apiGroups:
       - "*"
     resources:
@@ -70,6 +32,14 @@ rules:
       - update
       - watch
       - deletecollection
+  # CPD charts create Roles/RoleBindings that grant more than the pipeline holds (e.g. `use` on SCCs)
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    verbs:
+      - escalate
+      - bind
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -91,39 +61,173 @@ metadata:
   name: mas:{{ mas_instance_id }}:install-pipeline:ibm-cpd
   namespace: ibm-cpd
 rules:
-  # Cloud Pak for Data instance management
+  # CPD custom resources (Ibmcpd, ZenService, ZenExtension, service CRs). Used by the OLM install path (CP4D < 5.4.0), where the
+  # operators are installed through OLM and nothing aggregates these CRs into admin. Same scope as the nss-managed-role that
+  # authorize-user-cpd-admin.yml creates in this namespace.
   - apiGroups:
-      - ""
+      - "*"
     resources:
-      - secrets
-      - configmaps
-      - serviceaccounts
+      - "*"
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+      - deletecollection
+  # Those Roles grant more than the pipeline holds (nss-managed-role-from-* has */*), so creating them requires escalate.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    verbs:
+      - escalate
+  # RoleBindings to Roles the pipeline does not hold (nss-managed-role-from-*, the CPD chart Roles)
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    verbs:
+      - bind
+---
+# The pipeline SA administers the Cloud Pak for Data namespaces
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-cpd-admin
+  namespace: ibm-cpd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-licensing-admin
+  namespace: ibm-licensing
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-licensing
+  namespace: ibm-licensing
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-licensing
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-licensing
+  namespace: ibm-licensing
+rules:
+  # The ibm-licensing-cluster-scoped chart creates Roles (operatorgroups, servicemonitors, ibmlicensings, ...) that `admin` does not hold
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    verbs:
+      - escalate
+      - bind
+---
+# IBM Licensing operator on the OLM install path (CP4D < 5.4.0): OperatorGroup and Subscription in cs-control
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:cs-control
+  namespace: cs-control
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:cs-control
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:cs-control
+  namespace: cs-control
+rules:
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - operatorgroups
+      - installplans
+      - subscriptions
     verbs:
       - get
       - list
       - create
       - patch
       - update
-  # CPD services and deployments
+  # Wait for the ibm-licensing-operator and ibm-licensing-service-instance rollouts
   - apiGroups:
       - apps
     resources:
       - deployments
-      - statefulsets
     verbs:
       - get
       - list
-      - create
-      - patch
-      - update
-  # CPD routes
+---
+# install-cpfs.yml (OLM install path, CP4D < 5.4.0) backs up, deletes and recreates the common-service-maps ConfigMap
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:kube-public
+  namespace: kube-public
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:kube-public
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:kube-public
+  namespace: kube-public
+rules:
   - apiGroups:
-      - route.openshift.io
+      - ""
     resources:
-      - routes
+      - configmaps
+    resourceNames:
+      - common-service-maps
     verbs:
       - get
-      - list
-      - create
       - patch
       - update
+      - delete
+  # create cannot be limited by name
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - create

@@ -42,3 +42,21 @@ rules:
       - create
       - patch
       - update
+  # --dns-provider cis with --cis-enhanced-security: cis_edge_certificate.yml reads the cluster-info ConfigMap,
+  # falling back to cluster-config-v1
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+  # --dns-provider cis: the webhook is bound to extension-apiserver-authentication-reader in kube-system.
+  # The pipeline does not hold that Role's permissions, so creating the RoleBinding requires bind.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+    resourceNames:
+      - extension-apiserver-authentication-reader
+    verbs:
+      - bind

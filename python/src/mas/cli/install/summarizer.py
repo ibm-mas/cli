@@ -49,6 +49,7 @@ class InstallSummarizerMixin:
         installOptimizer: bool
         installFacilities: bool
         installAIService: bool
+        installMcpi: bool
         installArcgis: bool
         dynamicClient: DynamicClient
         applyPreInstallMASRBAC: bool
@@ -461,6 +462,12 @@ class InstallSummarizerMixin:
             self.printParamSummary("URL", "aiservice_watsonxai_url")
             self.printParamSummary("Project ID", "aiservice_watsonxai_project_id")
 
+    def mcpiSummary(self) -> None:
+        if self.installMcpi:
+            self.printSummary("Maximo Cluster Performance Insights (MCPI)", "Install")
+        else:
+            self.printSummary("Maximo Cluster Performance Insights (MCPI)", "Do Not Install")
+
     def db2Summary(self) -> None:
         if (
             self.getParam("db2_action_system") == "install"
@@ -538,11 +545,6 @@ class InstallSummarizerMixin:
                     "Analytics Engine",
                     ("Install" if self.getParam("cpd_install_ae") == "true" else "Do Not Install"),
                 )
-
-            self.printSummary(
-                "Cognos Analytics",
-                ("Install" if self.getParam("cpd_install_cognos") == "true" else "Do Not Install"),
-            )
 
     def droSummary(self) -> None:
         self.printH2("IBM Data Reporter Operator (DRO) Configuration")
@@ -641,8 +643,18 @@ class InstallSummarizerMixin:
             self.printSummary("Channel", "Disabled")
 
     def installSummary(self) -> None:
-        pass
-        # self.printH2("Install Process")
+        self.printH2("OLM Install Plan Approval")
+        if self.getParam("olm_approval_mode") != "":
+            self.printParamSummary("Approval Mode", "olm_approval_mode")
+        else:
+            # Omitted from the PipelineRun: the pipeline default applies
+            self.printSummary("Approval Mode", "Automatic")
+        if self.getParam("olm_approval_mode") == "Manual":
+            if self.getParam("olm_approval_timeout") != "":
+                self.printParamSummary("Approval Timeout (seconds)", "olm_approval_timeout")
+            else:
+                # Omitted from the PipelineRun: the collection default applies
+                self.printSummary("Approval Timeout (seconds)", "7200")
 
     def displayInstallSummary(self) -> None:
         self.printH1("Review Settings")
@@ -668,6 +680,7 @@ class InstallSummarizerMixin:
         self.inspectionSummary()
         self.facilitiesSummary()
         self.aiServiceSummary()
+        self.mcpiSummary()
 
         # Application Dependencies
         self.mongoSummary()

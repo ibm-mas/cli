@@ -32,6 +32,9 @@ from halo import Halo
 from ..cli import BaseApp
 from ..gencfg import ConfigGeneratorMixin
 from .argBuilder import installArgBuilderMixin
+from ..common.commandBuilder import offerCommandScript
+from ..common.olmApprovals import DEFAULT_OLM_APPROVAL_TIMEOUT, resolveOlmApprovalMode, resolveOlmApprovalTimeout
+from ..common.storageClasses import StorageClassMixin
 from .argParser import installArgParser
 from .settings import InstallSettingsMixin
 from .summarizer import InstallSummarizerMixin
@@ -43,10 +46,10 @@ from mas.cli.validators import (
     WorkspaceIDFormatValidator,
     WorkspaceNameFormatValidator,
     TimeoutFormatValidator,
-    StorageClassValidator,
     JsonValidator,
     OptimizerInstallPlanValidator,
     BucketPrefixValidator,
+    ListOptionValidator,
     NotEmptyValidator,
     FileExistsValidator,
 )
@@ -94,6 +97,7 @@ class InstallApp(
     InstallSummarizerMixin,
     ConfigGeneratorMixin,
     installArgBuilderMixin,
+    StorageClassMixin,
 ):
     enableKafkaImageProcessor: bool
 
@@ -471,6 +475,53 @@ class InstallApp(
                     else:
                         self.promptForString("Install namespace", "grafana_v5_namespace", default="grafana5")
                         self.promptForString("Grafana storage size", "grafana_instance_storage_size", default="10Gi")
+
+    @logMethodCall
+    def configOLMApprovals(self) -> None:
+        """Prompt for the OLM install plan approval mode (interactive mode).
+
+        The mode chosen here is how the install sets things up: Manual pauses
+        every role at an install plan awaiting approval (the collection never
+        approves on the user's behalf), Automatic applies install plans
+        without pausing and fails fast on a Manual mismatch. The prompt
+        follows the catalog selection pattern: the options are offered as a
+        completion drop-down, with the default (or a value resolved from the
+        --olm-approval-mode flag / the OLM_APPROVAL_MODE environment
+        variable) pre-filled so pressing enter accepts it.
+        """
+        self.printH1("OLM Install Plan Approval")
+        self.printDescription(
+            [
+                "Manual approval pauses the install at every OLM install plan awaiting your approval: the tasks display what is pending and the oc command to approve it, then wait for the approval to be given out-of-band. Automatic (the default) applies install plans without pausing, and fails fast when a managed subscription is already Manual or install plans are pending."
+            ]
+        )
+        currentMode = self.getParam("olm_approval_mode")
+        defaultMode = currentMode if currentMode in ("Automatic", "Manual") else "Automatic"
+        self.promptForString(
+            "Select the install plan approval mode",
+            "olm_approval_mode",
+            default=defaultMode,
+            completer=WordCompleter(["Automatic", "Manual"]),
+            validator=ListOptionValidator(["Automatic", "Manual"]),
+        )
+
+        if self.getParam("olm_approval_mode") == "Manual":
+            self.printDescription(
+                [
+                    "The timeout budgets each individual approval wait (not the whole install), however the approval is issued: by you under Manual mode, or by OLM itself under Automatic mode. When it expires, the waiting task fails with the approve commands repeated in the error message."
+                ]
+            )
+            currentTimeout = self.getParam("olm_approval_timeout")
+            if currentTimeout not in (None, ""):
+                defaultTimeout = int(currentTimeout)
+            else:
+                defaultTimeout = DEFAULT_OLM_APPROVAL_TIMEOUT
+            self.promptForInt(
+                "Seconds to wait for each install plan approval",
+                "olm_approval_timeout",
+                default=defaultTimeout,
+                min=1,
+            )
 
     @logMethodCall
     def arcgisSettings(self) -> None:
@@ -1355,6 +1406,12 @@ class InstallApp(
         else:
             self.installAIService = False
 
+        # MCPI is only available from MAS 9.2
+        if isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
+            self.installMcpi = self.yesOrNo("Install Maximo Cluster Performance Insights (MCPI)")
+        else:
+            self.installMcpi = False
+
     @logMethodCall
     def configAppChannel(self, appId):
         versions = self.getCompatibleVersions(self.params["mas_channel"], appId)
@@ -1370,52 +1427,25 @@ class InstallApp(
     @logMethodCall
     def configStorageClasses(self):
         self.printH1("Configure Storage Class Usage")
-        self.printDescription(
-            [
+
+        # Shared selection implementation (StorageClassMixin in
+        # mas/cli/common/storageClasses.py) with the install flavour: the
+        # auto-detected provider's classes are offered as the default and
+        # the user confirms or overrides them, and "none" is a valid
+        # ReadWriteMany answer for clusters without a suitable class.
+        StorageClassMixin.configStorageClasses(
+            self,
+            cliArgsWin=False,
+            allowRwxNone=True,
+            intro=[
                 "Maximo Application Suite and it's dependencies require storage classes that support ReadWriteOnce (RWO) and ReadWriteMany (RWX) access modes:",
                 "  - ReadWriteOnce volumes can be mounted as read-write by multiple pods on a single node.",
                 "  - ReadWriteMany volumes can be mounted as read-write by multiple pods across many nodes.",
                 "",
                 "Note: Remote file systems are often slower than local file systems, using a storage class backed by a remote file system (e.g. NFS) as the RWO storage class may result in degraded performance",
                 "",
-            ]
+            ],
         )
-
-        defaultStorageClasses = getDefaultStorageClasses(self.dynamicClient)
-        if defaultStorageClasses.provider is not None:
-            print_formatted_text(HTML(f"<MediumSeaGreen>Storage provider auto-detected: {defaultStorageClasses.providerName}</MediumSeaGreen>"))
-            print_formatted_text(HTML(f"<LightSlateGrey>  - Storage class (ReadWriteOnce): {defaultStorageClasses.rwo}</LightSlateGrey>"))
-            print_formatted_text(HTML(f"<LightSlateGrey>  - Storage class (ReadWriteMany): {defaultStorageClasses.rwx}</LightSlateGrey>"))
-            self.storageClassProvider = defaultStorageClasses.provider
-            self.params["storage_class_rwo"] = defaultStorageClasses.rwo
-            self.params["storage_class_rwx"] = defaultStorageClasses.rwx
-
-        overrideStorageClasses = False
-        if "storage_class_rwx" in self.params and self.params["storage_class_rwx"] != "":
-            overrideStorageClasses = not self.yesOrNo("Use the auto-detected storage classes")
-
-        if "storage_class_rwx" not in self.params or self.params["storage_class_rwx"] == "" or overrideStorageClasses:
-            self.storageClassProvider = "custom"
-
-            self.printDescription(
-                [
-                    "Select the ReadWriteOnce and ReadWriteMany storage classes to use from the list below:",
-                    "Enter 'none' for the ReadWriteMany storage class if you do not have a suitable class available in the cluster, however this will limit what can be installed",
-                ]
-            )
-            for storageClass in getStorageClasses(self.dynamicClient):
-                print_formatted_text(HTML(f"<LightSlateGrey>  - {storageClass.metadata.name}</LightSlateGrey>"))
-
-            self.params["storage_class_rwo"] = prompt(
-                HTML("<Yellow>ReadWriteOnce (RWO) storage class</Yellow> "),
-                validator=StorageClassValidator(),
-                validate_while_typing=False,
-            )
-            self.params["storage_class_rwx"] = prompt(
-                HTML("<Yellow>ReadWriteMany (RWX) storage class</Yellow> "),
-                validator=StorageClassValidator(),
-                validate_while_typing=False,
-            )
 
         # Configure storage class for pipeline PVC
         # We prefer to use ReadWriteMany, but we can cope with ReadWriteOnce if necessary
@@ -2104,7 +2134,7 @@ class InstallApp(
                 " - Configure a custom domain, DNS integrations, routing mode and manual certificates",
                 " - Customize Maximo Manage database settings (schema, tablespace, indexspace)",
                 ' - Customize Maximo Manage server bundle configuration (defaults to "all" configuration)',
-                " - Enable optional Maximo Manage integration Cognos Analytics and Watson Studio Local",
+                " - Enable optional Maximo Manage integration with Watson Studio Local",
                 " - Enable optional Real Estate and Facilities configurations",
                 " - Customize Db2 node affinity and tolerations, memory, cpu, and storage settings (when using the IBM Db2 Universal Operator)",
                 " - Choose alternative Apache Kafka providers (default to Strimzi)",
@@ -2188,6 +2218,7 @@ class InstallApp(
         self.configAi()  # Configure AI Service integration
 
         self.configGrafana()
+        self.configOLMApprovals()
 
         # TODO: Support ECK integration via the interactive install mode
         # TODO: Support MAS superuser username/password via the interactive install mode
@@ -2215,6 +2246,7 @@ class InstallApp(
         self.db2SetAffinity = False
         self.db2SetTolerations = False
         self.installAIService = False
+        self.installMcpi = False
         self.slsLicenseFileLocal = None
         self.db2LicenseFileLocal = None
         self.aiserviceTenantSchedulingConfigFileLocal = None
@@ -2386,6 +2418,9 @@ class InstallApp(
                 if value is not None and value != "":
                     self.setParam("mas_app_channel_facilities", value)
                     self.installFacilities = True
+            elif key == "install_mcpi":
+                if value:
+                    self.installMcpi = True
             elif key == "aiservice_channel":
                 if value is not None and value != "":
                     self.setParam("aiservice_channel", value)
@@ -2648,7 +2683,10 @@ class InstallApp(
         if not self.devMode:
             self.validateCatalogSource()
             self.licensePrompt()
-            self.setParam("db2u_kind", "db2ucluster")
+            self.setDB2DefaultKind()
+
+        if self.installMcpi and not isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
+            self.fatalError(f"--install-mcpi is only supported for MAS 9.2+ (selected channel: {self.getParam('mas_channel')})")
 
         if self.getParam("mas_issuer_kind") != "" and not isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
             self.fatalError(f"--mas-issuer-kind is only supported for MAS 9.2+ (selected channel: {self.getParam('mas_channel')})")
@@ -2845,6 +2883,22 @@ class InstallApp(
         if args.skip_pre_check:
             self.setParam("skip_pre_check", "true")
 
+        # OLM install plan approval: flag > OLM_APPROVAL_MODE/OLM_APPROVAL_TIMEOUT
+        # environment variable > omitted. Resolved here (before the interactive
+        # prompts) so an invalid environment variable fails fast, and so the
+        # wizard prompt offers the resolved value as the default. When neither
+        # is set the params are omitted and the pipeline defaults (Automatic)
+        # apply
+        try:
+            olmApprovalMode = resolveOlmApprovalMode(args.olm_approval_mode)
+            olmApprovalTimeout = resolveOlmApprovalTimeout(args.olm_approval_timeout)
+        except ValueError as e:
+            self.fatalError(f"Error: {e}")
+        if olmApprovalMode is not None:
+            self.setParam("olm_approval_mode", olmApprovalMode)
+        if olmApprovalTimeout is not None:
+            self.setParam("olm_approval_timeout", str(olmApprovalTimeout))
+
         # Handle --use-cli-digest parameter which can be:
         # - False (not provided)
         # - True (provided without value, auto-lookup digest)
@@ -2920,14 +2974,17 @@ class InstallApp(
         self.aiserviceConfig()
 
         # Show a summary of the installation configuration
+        nonInteractiveCommand = self.buildCommand()
         self.printH1("Non-Interactive Install Command")
         self.printDescription(
             [
                 "Save and re-use the following script to re-run this install without needing to answer the interactive prompts again",
                 "",
-                self.buildCommand(),
+                nonInteractiveCommand,
             ]
         )
+        if self.isInteractiveMode:
+            offerCommandScript(self, nonInteractiveCommand, f"mas-install-{self.getParam('mas_instance_id')}.sh")
 
         # Reject path-based routing for unsupported channel versions or catalogs
         if self.getParam("mas_routing_mode") == "path":
@@ -3124,6 +3181,7 @@ class InstallApp(
                     self.fatalError("Installation failed")
 
             if self.applyPreInstallMASRBAC:
+                rbacRootDir = self.getPreinstallRBACRootDir()
                 with Halo(text="Applying pre-install MAS RBAC", spinner=self.spinner) as h:
                     applyPreInstallMASRBAC(
                         dynClient=self.dynamicClient,
@@ -3131,6 +3189,7 @@ class InstallApp(
                         masInstanceId=self.getParam("mas_instance_id"),
                         adminMode=self.mas_admin_mode,
                         selectedApps=self.getSelectedApps(),
+                        rbacRootDir=rbacRootDir,
                     )
                     h.stop_and_persist(symbol=self.successIcon, text="Pre-install MAS RBAC applied")
 
@@ -3233,6 +3292,16 @@ class InstallApp(
                         text=f"Failed to submit PipelineRun for {self.getParam('mas_instance_id')} install, see log file for details",
                     )
                     print()
+
+            # Re-print the command so it is not lost in the scrollback above the
+            # pipeline launch output
+            self.printDescription(
+                [
+                    "For reference, the non-interactive command equivalent to this install:",
+                    "",
+                    nonInteractiveCommand,
+                ]
+            )
 
     @logMethodCall
     def setupApprovals(self, namespace: str) -> None:
