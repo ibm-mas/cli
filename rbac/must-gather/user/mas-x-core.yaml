@@ -1,0 +1,133 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:must-gather-user:mas-core
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-must-gather-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+rules:
+  # Core Kubernetes workloads and resources
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - pods/log
+      - services
+      - configmaps
+      - secrets
+      - persistentvolumeclaims
+      - serviceaccounts
+      - events
+    verbs:
+      - get
+      - list
+
+  # Exec permission for network connectivity tests (from internalapi and coreapi pods)
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - create
+      - get
+
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+      - replicasets
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+      - rolebindings
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+      - ingresses
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+      - installplans
+      - clusterserviceversions
+      - operatorconditions
+      - catalogsources
+    verbs:
+      - get
+      - list
+
+  # MAS Core Custom Resources
+  - apiGroups:
+      - core.mas.ibm.com
+    resources:
+      - suites
+      - workspaces
+      - suiteapps
+      - idps
+      - users
+      - mongocfgs
+      - kafkacfgs
+      - bascfgs
+      - slscfgs
+      - smtpcfgs
+      - watxcfgs
+      - watsonxcfgs
+    verbs:
+      - get
+      - list
+
+  # Dynamic IBM CRDs in core namespace
+  - apiGroups:
+      - config.mas.ibm.com
+      - sbo.core.mas.ibm.com
+    resources:
+      - "*"
+    verbs:
+      - get
+      - list

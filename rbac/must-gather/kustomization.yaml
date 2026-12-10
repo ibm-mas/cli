@@ -1,0 +1,19 @@
+resources:
+  # Namespaces
+  - namespaces.yaml
+  # Must-Gather User & RBAC
+  - user/serviceaccount.yaml
+  - user/clusterrole.yaml
+  - user/mas-x-core.yaml
+  - user/mas-x-app.yaml
+  - user/mas-x-pipelines.yaml
+  - user/openshift-marketplace.yaml
+  - user/openshift-operators.yaml
+  - user/ibm-sls.yaml
+  - user/mongoce.yaml
+  - user/kafka.yaml
+  - user/db2u.yaml
+  - user/cert-manager.yaml
+  - user/grafana5.yaml
+  - user/ibm-cpd.yaml
+  - user/rhoai.yaml

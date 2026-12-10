@@ -18,7 +18,7 @@ setupRBACArgParser = argparse.ArgumentParser(
     description="\n".join(
         [
             f"IBM Maximo Application Suite Admin CLI v{packageVersion}",
-            "Create the minimal RBAC resources used to run a MAS command (install, upgrade) without cluster-admin permissions.",
+            "Create the minimal RBAC resources used to run a MAS command (install, upgrade, must-gather) without cluster-admin permissions.",
         ]
     ),
     epilog="Refer to the online documentation for more details: https://ibm-mas.github.io/cli/examples/minimal-rbac/",
@@ -40,7 +40,7 @@ targetArgGroup.add_argument(
     "--action",
     dest="action",
     required=False,
-    choices=["install", "upgrade"],
+    choices=["install", "upgrade", "must-gather"],
     default="install",
     help="The MAS command to create the RBAC resources for (default: install)",
 )

@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 CONTAINER_RBAC_BASE_DIR = "/opt/app-root/src/rbac"
 CONTAINER_INSTALL_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/install"
 CONTAINER_UPGRADE_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/upgrade"
+CONTAINER_MUST_GATHER_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/must-gather"
 
 # Disable warnings when users are connecting to OCP clusters with self-signed certificates
 urllib3.disable_warnings()
@@ -141,6 +142,7 @@ class BaseApp(PrintMixin, PromptMixin):
         self.templatesDir: str = path.join(path.abspath(path.dirname(__file__)), "templates")
         self.installRBACDir: str = self._findInstallRBACDir()
         self.upgradeRBACDir: str = self._findUpgradeRBACDir()
+        self.mustGatherRBACDir: str = self._findMustGatherRBACDir()
         self.tektonDefsWithoutDigestPath: str = path.join(self.templatesDir, "ibm-mas-tekton.yaml")
         self.tektonDefsWithDigestPath: str = path.join(self.templatesDir, "ibm-mas-tekton-with-digest.yaml")
 
@@ -293,6 +295,7 @@ class BaseApp(PrintMixin, PromptMixin):
         containerDirMap = {
             "install": CONTAINER_INSTALL_RBAC_DIR,
             "upgrade": CONTAINER_UPGRADE_RBAC_DIR,
+            "must-gather": CONTAINER_MUST_GATHER_RBAC_DIR,
         }
         containerDir = containerDirMap.get(action, path.join(CONTAINER_RBAC_BASE_DIR, action))
         candidates = [path.join(self.cliRootDir, "rbac", action), containerDir]
@@ -322,6 +325,16 @@ class BaseApp(PrintMixin, PromptMixin):
             str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
         """
         return self._findRBACDir("upgrade")
+
+    def _findMustGatherRBACDir(self) -> str:
+        """Locate the must-gather RBAC bundle, checking the source tree layout then the container image layout.
+
+        A warning is logged when the bundle cannot be found.
+
+        Returns:
+            str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
+        """
+        return self._findRBACDir("must-gather")
 
     def printBanner(self) -> None:
         """Print the CLI startup banner and verify kubectl is available.

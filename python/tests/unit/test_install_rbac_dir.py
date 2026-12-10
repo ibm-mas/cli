@@ -38,6 +38,7 @@ def app(tmp_path, monkeypatch):
     """Create a BaseApp with an isolated CLI root and container location."""
     monkeypatch.setattr(cli, "CONTAINER_INSTALL_RBAC_DIR", str(tmp_path / "container" / "rbac" / "install"))
     monkeypatch.setattr(cli, "CONTAINER_UPGRADE_RBAC_DIR", str(tmp_path / "container" / "rbac" / "upgrade"))
+    monkeypatch.setattr(cli, "CONTAINER_MUST_GATHER_RBAC_DIR", str(tmp_path / "container" / "rbac" / "must-gather"))
     instance = BaseApp.__new__(BaseApp)
     instance.cliRootDir = str(tmp_path / "root")
     return instance
@@ -128,3 +129,39 @@ def test_find_upgrade_rbac_dir_missing_everywhere_warns(app, tmp_path, caplog):
     assert warnings[0].levelno == logging.WARNING
     assert str(tmp_path / "root" / "rbac" / "upgrade") in warnings[0].getMessage()
     assert str(tmp_path / "container" / "rbac" / "upgrade") in warnings[0].getMessage()
+
+
+def test_find_must_gather_rbac_dir_prefers_source_tree(app, tmp_path, caplog):
+    """Test that the source tree must-gather bundle is used without any warning or error."""
+    expected = makeBundle(tmp_path / "root" / "rbac" / "must-gather")
+    makeBundle(tmp_path / "container" / "rbac" / "must-gather")
+
+    with caplog.at_level(logging.DEBUG, logger="mas.cli.cli"):
+        result = app._findMustGatherRBACDir()
+
+    assert result == expected
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+def test_find_must_gather_rbac_dir_container_fallback_is_silent(app, tmp_path, caplog):
+    """Test that finding the must-gather bundle in the container image does not log an error."""
+    expected = makeBundle(tmp_path / "container" / "rbac" / "must-gather")
+
+    with caplog.at_level(logging.DEBUG, logger="mas.cli.cli"):
+        result = app._findMustGatherRBACDir()
+
+    assert result == expected
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
+
+
+def test_find_must_gather_rbac_dir_missing_everywhere_warns(app, tmp_path, caplog):
+    """Test that a must-gather bundle missing from every location produces a single warning."""
+    with caplog.at_level(logging.DEBUG, logger="mas.cli.cli"):
+        result = app._findMustGatherRBACDir()
+
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert result == str(tmp_path / "container" / "rbac" / "must-gather")
+    assert len(warnings) == 1
+    assert warnings[0].levelno == logging.WARNING
+    assert str(tmp_path / "root" / "rbac" / "must-gather") in warnings[0].getMessage()
+    assert str(tmp_path / "container" / "rbac" / "must-gather") in warnings[0].getMessage()

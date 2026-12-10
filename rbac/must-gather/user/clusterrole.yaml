@@ -1,0 +1,110 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:must-gather-user
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-must-gather-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user
+rules:
+
+  # Cluster version, infrastructure, and mirror settings
+  - apiGroups:
+      - config.openshift.io
+    resources:
+      - clusterversions
+      - infrastructures
+      - imagedigestmirrorsets
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - operator.openshift.io
+    resources:
+      - imagecontentsourcepolicies
+    verbs:
+      - get
+      - list
+
+  # Storage classes and object storage configurations
+  - apiGroups:
+      - storage.k8s.io
+    resources:
+      - storageclasses
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - objectbucket.io
+    resources:
+      - objectbuckets
+      - objectbucketclaims
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - ocs.ibm.io
+    resources:
+      - objectstoragecfgs
+    verbs:
+      - get
+      - list
+
+  # Cluster nodes and namespaces discovery
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+      - namespaces
+    verbs:
+      - get
+      - list
+
+  # Custom Resource Definitions (for printer columns & IBM CRD discovery)
+  - apiGroups:
+      - apiextensions.k8s.io
+    resources:
+      - customresourcedefinitions
+    verbs:
+      - get
+      - list
+
+  # Package manifests for OLM discovery
+  - apiGroups:
+      - packages.operators.coreos.com
+    resources:
+      - packagemanifests
+    verbs:
+      - get
+      - list
+
+  # ClusterRoles and ClusterRoleBindings for security / RBAC review
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+      - clusterrolebindings
+    verbs:
+      - get
+      - list
+
+  # List Suites across the cluster to discover instances
+  - apiGroups:
+      - core.mas.ibm.com
+    resources:
+      - suites
+    verbs:
+      - list
