@@ -1083,11 +1083,15 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
         targetDb2uVersion = self.chosenCatalog["db2_channel_default"]
 
         try:
+            # Track instances per-kind so we can determine db2u_kind for the resolved namespace
+            instances_by_kind = {}
             instances = []
             for kind in kinds:
                 k8sAPI = self.dynamicClient.resources.get(api_version=apiVersion, kind=kind)
-                instances.extend(k8sAPI.get().to_dict()["items"])
-                logger.debug(f"Found {len(instances)} {kind} instances on the cluster")
+                kind_instances = k8sAPI.get().to_dict()["items"]
+                instances_by_kind[kind] = kind_instances
+                instances.extend(kind_instances)
+                logger.debug(f"Found {len(kind_instances)} {kind} instances on the cluster")
 
             kindString = "/".join([kind + "s" for kind in kinds])
 
@@ -1139,6 +1143,13 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
                     self.promptForListSelect("Select namespace", sorted(namespaces), paramName)
 
             db2Namespace = self.getParam(paramName)
+
+            # Determine db2u_kind from the resource kind present in the resolved namespace
+            for kind, kind_instances in instances_by_kind.items():
+                if any(i["metadata"]["namespace"] == db2Namespace for i in kind_instances):
+                    self.setParam("db2u_kind", kind.lower())
+                    logger.debug(f"Setting db2u_kind to {kind.lower()} based on resources in namespace '{db2Namespace}'")
+                    break
 
             # Version comparison logic - check if Db2u needs major version upgrade
             if not targetDb2uVersion:
