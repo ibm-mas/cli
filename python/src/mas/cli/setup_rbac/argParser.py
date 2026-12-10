@@ -29,6 +29,13 @@ setupRBACArgParser = argparse.ArgumentParser(
 targetArgGroup = setupRBACArgParser.add_argument_group("Target Cluster Arguments", "Specify the target cluster for which to set up the RBAC resources.")
 
 targetArgGroup.add_argument("-i", "--mas-instance-id", dest="mas_instance_id", required=True, help="The MAS Instance ID to prepare RBAC for")
+targetArgGroup.add_argument(
+    "-a",
+    "--aiservice-instance-id",
+    dest="aiservice_instance_id",
+    required=False,
+    help="Also prepare RBAC for installing AI Service with this instance ID (use the same value as 'mas install --aiservice-instance-id')",
+)
 
 otherArgGroup = setupRBACArgParser.add_argument_group("More", "Additional options for setup-rbac.")
 
