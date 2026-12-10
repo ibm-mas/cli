@@ -315,6 +315,12 @@
 
     
       
+  <cds-side-nav-menu-item href="../../catalogs/v9-261207-amd64/">
+    Dec 07 2026
+  </cds-side-nav-menu-item>
+
+    
+      
   <cds-side-nav-menu-item href="../../catalogs/v9-261105-amd64/">
     Nov 05 2026
   </cds-side-nav-menu-item>
@@ -645,8 +651,8 @@
 </ul>
 <p><code>mas mirror</code> does not have an interactive mode, all options must be provided as command line arguments. For full details refer to the <a href="../mirroring-v2/">image mirroring</a> guide.</p>
 <pre><code class="language-bash">docker run -ti --rm -e IBM_ENTITLEMENT_KEY -e REGISTRY_USERNAME -e REGISTRY_PASSWORD \
-  quay.io/ibmmas/cli:23.21.0 mas mirror \
-  --catalog v9-261105-amd64 --release 9.2.x \
+  quay.io/ibmmas/cli:24.0.0 mas mirror \
+  --catalog v9-261207-amd64 --release 9.2.x \
   --mode m2m --target-registry myprivateregistry.com \
   --dir /mnt/local-mirror \
   --core --iot --manage \
@@ -662,7 +668,7 @@
 <pre><code class="language-bash">docker run -ti --rm --pull always quay.io/ibmmas/cli mas update
 </code></pre>
 <h3 id="non-interactive-update">Non-Interactive Update<a class="headerlink" href="#non-interactive-update" title="Permanent link">¶</a></h3>
-<pre><code class="language-bash">docker run -ti --rm --pull always quay.io/ibmmas/cli mas update -c v9-261105-amd64 --no-confirm
+<pre><code class="language-bash">docker run -ti --rm --pull always quay.io/ibmmas/cli mas update -c v9-261207-amd64 --no-confirm
 </code></pre>
 <h2 id="olm-install-plan-approval">OLM Install Plan Approval<a class="headerlink" href="#olm-install-plan-approval" title="Permanent link">¶</a></h2>
 <p>The OLM install plan approval mode is not chosen at update time — it was chosen at install time and is a property of the cluster.  Because a catalog update rolls <strong>every</strong> subscription installed from the IBM Maximo Operator Catalog, <code>mas update</code> detects the aggregate approval mode across the whole cluster before launching the pipeline, reports it in the review settings, and passes it to the pipeline so the update behaves consistently with how you set things up:</p>
@@ -672,7 +678,7 @@
 <li><strong>Mixed</strong> — both modes are present (for example OLM auto-created dependency subscriptions in a Manual namespace): reported with counts, and treated as Manual — the Manual subscriptions gate on approval while the Automatic ones roll freely.</li>
 </ul>
 <p>A wait budget is an operational choice rather than a setup choice, so <code>--olm-approval-timeout</code> (seconds, budgeting <strong>each individual</strong> approval wait — however the approval is issued: a human under Manual mode, OLM itself under Automatic mode; default 7200 = 2 hours) is available on the update command, along with the <code>OLM_APPROVAL_TIMEOUT</code> environment variable.  There is deliberately no <code>--olm-approval-mode</code> flag on <code>mas update</code>:</p>
-<pre><code class="language-bash">mas update -c v9-261105-amd64 --olm-approval-timeout 7200 --no-confirm
+<pre><code class="language-bash">mas update -c v9-261207-amd64 --olm-approval-timeout 7200 --no-confirm
 </code></pre>
 <table>
 <thead>
