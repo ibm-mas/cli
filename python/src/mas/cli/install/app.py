@@ -448,6 +448,8 @@ class InstallApp(
         else:
             if self.isInteractiveMode and not self.yesOrNo("Install Grafana"):
                 self.setParam("grafana_action", "none")
+                # Record the choice so the generated non-interactive command includes --skip-grafana-install
+                self.skipGrafanaInstall = True
             else:
                 try:
                     # Check if dynamicClient is available and resources.get() returns a valid API
