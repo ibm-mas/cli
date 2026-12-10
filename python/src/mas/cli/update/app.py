@@ -499,8 +499,8 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             list: Ordered list of catalog version strings, newest first.
         """
         return [
+            "v9-261207-amd64",
             "v9-261105-amd64",
-            "v9-261029-amd64",
             "v9-260924-amd64",
         ]
 
