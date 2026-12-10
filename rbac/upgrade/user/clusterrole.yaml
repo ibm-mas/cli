@@ -36,6 +36,15 @@ rules:
     verbs:
       - list
 
+  # The guided workflow (mas upgrade with no --mas-instance-id) lists the MAS instances on the cluster to offer them for selection.
+  # Only the list is granted here; reading a Suite is still limited to its own namespace (see mas-x-core.yaml)
+  - apiGroups:
+      - core.mas.ibm.com
+    resources:
+      - suites
+    verbs:
+      - list
+
   # During check or installation of OpenShift Pipelines, we check for existing namespaces and pipelines namespace
   - apiGroups:
       - ""
