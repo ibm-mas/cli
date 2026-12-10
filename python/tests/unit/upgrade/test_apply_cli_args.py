@@ -19,6 +19,7 @@ line does.
 from unittest.mock import MagicMock, patch
 
 import pytest
+from kubernetes.dynamic.exceptions import ForbiddenError, NotFoundError
 
 from mas.cli.upgrade.app import UpgradeApp
 from mas.cli.upgrade.argParser import upgradeArgParser
@@ -127,6 +128,49 @@ class TestApplyCliArgs:
         assert app.licenseAccepted is True
         assert app.devMode is True
         assert app.nextChannel == "9.2.x"
+
+
+class TestValidateServiceAccount:
+    """Tests for the early check that a custom pipeline service account exists."""
+
+    def _app_with_lookup(self, side_effect=None):
+        app = _make_app()
+        app.setParam("service_account_name", "mas-inst1-upgrade-pipeline")
+        saApi = MagicMock()
+        saApi.get.side_effect = side_effect
+        app._dynClient.resources.get.return_value = saApi
+        return app, saApi
+
+    def test_no_custom_service_account_makes_no_lookup(self):
+        app = _make_app()
+
+        app.validateServiceAccount("inst1")
+
+        app._dynClient.resources.get.assert_not_called()
+
+    def test_existing_service_account_passes(self):
+        app, saApi = self._app_with_lookup()
+
+        app.validateServiceAccount("inst1")
+
+        saApi.get.assert_called_once_with(name="mas-inst1-upgrade-pipeline", namespace="mas-inst1-pipelines")
+
+    def test_missing_service_account_is_fatal_and_names_the_fix(self):
+        app, _ = self._app_with_lookup(side_effect=NotFoundError(MagicMock(status=404, reason="Not Found", data="{}")))
+
+        with pytest.raises(RuntimeError) as excinfo:
+            app.validateServiceAccount("inst1")
+
+        message = str(excinfo.value)
+        assert "mas-inst1-upgrade-pipeline" in message
+        assert "mas-inst1-pipelines" in message
+        assert "mas setup-rbac --mas-instance-id inst1 --action upgrade" in message
+
+    def test_permission_denied_skips_the_check(self):
+        """Under minimal RBAC the user may not be able to read service accounts: do not block the upgrade."""
+        app, _ = self._app_with_lookup(side_effect=ForbiddenError(MagicMock(status=403, reason="Forbidden", data="{}")))
+
+        app.validateServiceAccount("inst1")
 
 
 class TestServeTuiModePassthrough:

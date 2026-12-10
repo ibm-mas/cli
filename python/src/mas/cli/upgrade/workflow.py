@@ -72,8 +72,8 @@ def _serviceAccountReview(appInstance: Any) -> list:
             f"**Service Account:** {serviceAccount}  ",
             "",
             f"The upgrade pipeline will run as the custom service account '{serviceAccount}'. The default 'pipeline' service account will not be bound to "
-            "cluster-admin, so the upgrade is limited to the permissions granted to this service account. It must already exist in the pipelines namespace "
-            "(create it with `mas setup-rbac --upgrade`); the CLI does not check this.",
+            "cluster-admin, so the upgrade is limited to the permissions granted to this service account. The CLI checks that the service account exists "
+            "in the pipelines namespace before the upgrade starts.",
             "",
         ]
     else:
@@ -81,7 +81,7 @@ def _serviceAccountReview(appInstance: Any) -> list:
             "**Service Account:** pipeline (default)  ",
             "",
             "The upgrade pipeline will run as the default 'pipeline' service account, which the CLI binds to cluster-admin. To run the upgrade with minimal "
-            "RBAC instead, run `mas setup-rbac --upgrade` and start this command again with `--service-account <name>`.",
+            "RBAC instead, run `mas setup-rbac --action upgrade` and start this command again with `--service-account <name>`.",
             "",
         ]
     return lines

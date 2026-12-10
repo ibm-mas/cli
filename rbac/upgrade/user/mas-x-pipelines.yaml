@@ -49,6 +49,14 @@ rules:
       - create
       - delete
 
+  # MAS upgrade checks that the service account given by --service-account exists
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+    verbs:
+      - get
+
   # MAS upgrade creates Pipelines, Tasks, and PipelineRuns
   - apiGroups:
       - tekton.dev
