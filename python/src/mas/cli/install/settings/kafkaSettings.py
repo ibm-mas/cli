@@ -137,7 +137,7 @@ class KafkaSettingsMixin:
                         ]
                     )
                     self.promptForString("Install namespace", "kafka_namespace", default="amq-streams")
-                    self.promptForString("Kafka version", "kafka_version", default="4.3.2")
+                    self.promptForString("Kafka version", "kafka_version", default="4.2.0")
 
                 elif self.getParam("kafka_provider") == "ibm":
                     print()
