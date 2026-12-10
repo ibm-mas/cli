@@ -1280,12 +1280,16 @@ function git_check_remote_push_access() {
 function validate_gitops_push_access() {
   local REPO_DIR="$1"
   local BRANCH="$2"
+  local EFFECTIVE_MIRROR_URL="${GITOPS_TEST_PRECHECK_MIRROR_URL:-${GHE_MIRROR_URL}}"
 
-  if [[ -z "${GHE_MIRROR_URL}" ]]; then
+  if [[ -z "${EFFECTIVE_MIRROR_URL}" ]]; then
     return 0
   fi
 
   echo ""
+  if [[ -n "${GITOPS_TEST_PRECHECK_MIRROR_URL:-}" ]]; then
+    echo "$(logts) gitops_test_hook: overriding GHE_MIRROR_URL for pre-check test"
+  fi
   echo "$(logts) git_precheck: validating push access to the primary and secondary (GHE_MIRROR_URL) repositories before pushing"
   echo "-------------------------------------------------"
   local FAILED=0
@@ -1313,7 +1317,7 @@ function validate_gitops_push_access() {
   fi
 
   # Secondary repo: GHE_MIRROR_URL, using the GHC GitHub App if configured, otherwise GHC_GITHUB_PAT
-  local MIRROR_URL="${GHE_MIRROR_URL%/}"
+  local MIRROR_URL="${EFFECTIVE_MIRROR_URL%/}"
   local MIRROR_LABEL="secondary (${MIRROR_URL})"
   local MIRROR_HOST MIRROR_ORG MIRROR_REPO MIRROR_SECRET MIRROR_AUTH_URL
   if [[ ! "${MIRROR_URL}" =~ ^https://([^/]+)/([^/]+)/([^/]+)$ ]]; then
