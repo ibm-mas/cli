@@ -63,6 +63,20 @@ class TestApplyCliArgs:
 
         assert app.getParam("image_pull_policy") == ""
 
+    def test_service_account_sets_the_param(self):
+        app = _make_app()
+
+        app.applyCliArgs(_parse("--service-account", "mas-inst1-upgrade-pipeline"))
+
+        assert app.getParam("service_account_name") == "mas-inst1-upgrade-pipeline"
+
+    def test_service_account_absent_leaves_the_param_unset(self):
+        app = _make_app()
+
+        app.applyCliArgs(_parse())
+
+        assert app.getParam("service_account_name") == ""
+
     def test_olm_approval_timeout_sets_the_param_as_a_string(self):
         app = _make_app()
 
@@ -138,6 +152,26 @@ class TestServeTuiModePassthrough:
         mas_app = mockBuild.call_args[0][0]
         assert mas_app.getParam("image_pull_policy") == "Always"
         assert mas_app.tuiMode is True
+
+    def test_service_account_flag_reaches_the_app_the_workflow_is_built_from(self):
+        """--service-account is accepted by the TUI bootstrap and applied before the workflow is built.
+
+        GIVEN the dispatch routed ['--service-account', 'my-sa'] into the TUI
+        WHEN serveTuiMode runs
+        THEN it does not exit as an unsupported flag, and the workflow is built
+             from an app whose params already carry the service account.
+        """
+        with (
+            patch("mas.cli.upgrade.workflow.buildUpgradeWorkflow") as mockBuild,
+            patch("mas.cli.tui.shell.TextualShell"),
+        ):
+            from mas.cli.tui.shell import serveTuiMode
+
+            serveTuiMode("upgrade", ["--service-account", "my-sa"])
+
+        mockBuild.assert_called_once()
+        mas_app = mockBuild.call_args[0][0]
+        assert mas_app.getParam("service_account_name") == "my-sa"
 
     def test_bare_invocation_builds_the_workflow_without_flags(self):
         with (

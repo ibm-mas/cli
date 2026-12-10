@@ -504,6 +504,45 @@ def test_review_builder_renders_placeholder_for_missing_values():
     assert "—" in review
 
 
+def test_review_builder_explains_default_service_account():
+    """Test buildUpgradeReview explains the default service account.
+
+    GIVEN a scenario app with no custom service account
+    WHEN buildUpgradeReview(app) is called
+    THEN the review names the default 'pipeline' service account, says it is
+        bound to cluster-admin, and points at --service-account for minimal RBAC.
+    """
+    from scenarios.upgrade import upgrade_scenario
+
+    mas_app = upgrade_scenario("upgrade-9-1-to-9-2")
+    mas_app.params.pop("service_account_name", None)
+    review = buildUpgradeReview(mas_app)
+
+    assert "## Pipeline Service Account" in review
+    assert "pipeline (default)" in review
+    assert "cluster-admin" in review
+    assert "--service-account" in review
+
+
+def test_review_builder_explains_custom_service_account():
+    """Test buildUpgradeReview explains a custom service account.
+
+    GIVEN a scenario app with a custom service account set
+    WHEN buildUpgradeReview(app) is called
+    THEN the review shows that account and says the default 'pipeline' account
+        is not bound to cluster-admin.
+    """
+    from scenarios.upgrade import upgrade_scenario
+
+    mas_app = upgrade_scenario("upgrade-9-1-to-9-2")
+    mas_app.params["service_account_name"] = "mas-inst1-upgrade-pipeline"
+    review = buildUpgradeReview(mas_app)
+
+    assert "mas-inst1-upgrade-pipeline" in review
+    assert "will not be bound to cluster-admin" in review
+    assert "pipeline (default)" not in review
+
+
 def test_launch_step_uses_launch_screen_class():
     """Test that the 'launch' step uses LaunchScreen as its screen_class.
 

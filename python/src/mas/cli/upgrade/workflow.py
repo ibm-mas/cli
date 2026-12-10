@@ -52,6 +52,41 @@ def _scriptFilename(appInstance: Any) -> str:
     return f"mas-upgrade-{appInstance.params.get('mas_instance_id', 'instance')}.sh"
 
 
+def _serviceAccountReview(appInstance: Any) -> list:
+    """Build the review section describing the pipeline service account.
+
+    Explains what ``--service-account`` is for and what happens with and
+    without it, because the guided workflow has no step for it: it can only
+    be supplied on the command line when launching the wizard.
+
+    Args:
+        appInstance (Any): An ``UpgradeApp`` instance with populated params.
+
+    Returns:
+        list: Markdown lines for the service account section.
+    """
+    serviceAccount = appInstance.params.get("service_account_name")
+    lines = ["## Pipeline Service Account", ""]
+    if serviceAccount:
+        lines += [
+            f"**Service Account:** {serviceAccount}  ",
+            "",
+            f"The upgrade pipeline will run as the custom service account '{serviceAccount}'. The default 'pipeline' service account will not be bound to "
+            "cluster-admin, so the upgrade is limited to the permissions granted to this service account. It must already exist in the pipelines namespace "
+            "(create it with `mas setup-rbac --upgrade`); the CLI does not check this.",
+            "",
+        ]
+    else:
+        lines += [
+            "**Service Account:** pipeline (default)  ",
+            "",
+            "The upgrade pipeline will run as the default 'pipeline' service account, which the CLI binds to cluster-admin. To run the upgrade with minimal "
+            "RBAC instead, run `mas setup-rbac --upgrade` and start this command again with `--service-account <name>`.",
+            "",
+        ]
+    return lines
+
+
 def buildUpgradeReview(appInstance: Any) -> str:
     """Build the Markdown review text for the upgrade command.
 
@@ -99,6 +134,9 @@ def buildUpgradeReview(appInstance: Any) -> str:
         _row("Storage Class", getattr(appInstance, "pipelineStorageClass", None)),
         _row("Access Mode", getattr(appInstance, "pipelineStorageAccessMode", None)),
         "",
+    ]
+    lines += _serviceAccountReview(appInstance)
+    lines += [
         "## OLM Install Plan Approval",
         "",
         _row("Approval Mode", appInstance.olmApprovalSummary()),
@@ -286,6 +324,7 @@ def buildUpgradeWorkflow(appInstance: Any) -> WorkflowDefinition:
             WorkflowSummaryItem(label="Skip Pre-Upgrade Checks", attr="skipPreCheck"),
             WorkflowSummaryItem(label="Pipeline Storage Class", attr="pipelineStorageClass"),
             WorkflowSummaryItem(label="Pipeline Storage Access Mode", attr="pipelineStorageAccessMode"),
+            WorkflowSummaryItem(label="Service Account", param="service_account_name"),
         ],
     )
 

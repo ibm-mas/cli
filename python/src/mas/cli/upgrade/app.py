@@ -83,7 +83,8 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
     # silently ignored. The wizard chooses the instance and the target channel
     # itself (so --next-channel is not honored), it always confirms via its
     # review screen (--no-confirm), and the slack integration flags are only
-    # applied by the non-interactive preamble.
+    # applied by the non-interactive preamble. --service-account has no wizard
+    # step: it is applied up front and explained on the review screen.
     TUI_SUPPORTED_ARGS = {
         "skip_pre_check",
         "accept_license",
@@ -94,6 +95,7 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
         "storage_class_rwx",
         "image_pull_policy",
         "olm_approval_timeout",
+        "service_account_name",
     }
 
     def __init__(self) -> None:
@@ -331,6 +333,7 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
         print_formatted_text(HTML(f"<LightSlateGrey>Pipeline Storage Class .......... {self.pipelineStorageClass}</LightSlateGrey>"))
         print_formatted_text(HTML(f"<LightSlateGrey>Pipeline Storage Access Mode .... {self.pipelineStorageAccessMode}</LightSlateGrey>"))
         print_formatted_text(HTML(f"<LightSlateGrey>OLM Approval Mode ............... {self.olmApprovalSummary()}</LightSlateGrey>"))
+        print_formatted_text(HTML(f"<LightSlateGrey>Pipeline Service Account ........ {self.getParam('service_account_name') or 'pipeline (default)'}</LightSlateGrey>"))
 
         if not self.noConfirm:
             print()
