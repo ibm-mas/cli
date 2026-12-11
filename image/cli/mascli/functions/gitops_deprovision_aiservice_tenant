@@ -26,7 +26,7 @@ ibm_aiservice_tenant(required):
       --sm-aws-secret-region ${TEXT_RESET}SM_AWS_REGION${TEXT_RESET}                                         AWS Region
       --sm-aws-access-key ${TEXT_RESET}SM_AWS_ACCESS_KEY${TEXT_RESET}                                        AWS Access key ID
       --sm-aws-secret-key ${TEXT_RESET}SM_AWS_SECRET_ACCESS_KEY${TEXT_RESET}                                 AWS Secreat Access key ID
-      --delete-secrets ${COLOR_YELLOW}DELETE_SECRETS${TEXT_RESET}                                             Whether to delete the tenant's secrets from Secrets Manager once Instana confirms the namespace is gone (default: true)
+      --delete-secrets ${COLOR_YELLOW}DELETE_SECRETS${TEXT_RESET}                                             Whether to delete the tenant's secrets from Secrets Manager once Instana confirms the namespace is gone (default: true). Requires Instana (INSTANA_URL, INSTANA_TOKEN); set to false to skip the Instana check and keep the secrets
 
 Prerequisite:
   The tenant's ibm-aiservice-tenant.yaml must have enable_deprovisioning: true and auto_delete: true (set these in a
