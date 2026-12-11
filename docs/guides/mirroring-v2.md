@@ -57,7 +57,7 @@ Image Mirroring
 `mas mirror` does not have an interactive mode, all options must be provided as command line arguments.  The sections below walk through mirroring content in four stages, with a tab for each mirror mode.  Clear milestones make it easier to diagnose failures and measure progress:
 
 - [Preparation](#preparation)
-- [Stage 1 — MAS Core & Catalog](#stage-1-mas-core-catalog)
+- [Stage 1 — MAS Core & Catalog](#stage-1-mas-core--catalog)
 - [Stage 2 — MAS Applications](#stage-2-mas-applications)
 - [Stage 3 — Cloud Pak for Data](#stage-3-cloud-pak-for-data)
 - [Stage 4 — Other Dependencies](#stage-4-other-dependencies)
