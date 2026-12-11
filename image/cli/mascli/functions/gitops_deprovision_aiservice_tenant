@@ -28,6 +28,10 @@ ibm_aiservice_tenant(required):
       --sm-aws-secret-key ${TEXT_RESET}SM_AWS_SECRET_ACCESS_KEY${TEXT_RESET}                                 AWS Secreat Access key ID
       --delete-secrets ${COLOR_YELLOW}DELETE_SECRETS${TEXT_RESET}                                             Whether to delete the tenant's secrets from Secrets Manager once Instana confirms the namespace is gone (default: true)
 
+Prerequisite:
+  The tenant's ibm-aiservice-tenant.yaml must have enable_deprovisioning: true and auto_delete: true (set these in a
+  first PR). If either is not true, nothing is deleted and this command exits with an error.
+
 Automatic GitHub Push (Optional):
   -P, --github-push ${COLOR_YELLOW}GITHUB_PUSH${TEXT_RESET}                                                  Enable automatic push to GitHub
   -H, --github-host ${COLOR_YELLOW}GITHUB_HOST${TEXT_RESET}                                                  GitHub Hostname for your GitOps repository
@@ -231,6 +235,21 @@ function gitops_deprovision_aiservice_tenant() {
       clone_target_git_repo $GITHUB_HOST $GITHUB_ORG $GITHUB_REPO $GIT_BRANCH $GITOPS_WORKING_DIR $GIT_SSH
     fi
 
+
+    # Guard: PR 1 must have set enable_deprovisioning and auto_delete to true on the tenant, and Argo must be able
+    # to prune. If either is not true, stop here: no directory delete, no Instana check, no secrets deletion.
+    TENANT_CONFIG_FILE=${GITOPS_CLUSTER_DIR}/ibm-aiservice-tenant.yaml
+    if [[ ! -f "$TENANT_CONFIG_FILE" ]]; then
+      echo "ERROR: ${TENANT_CONFIG_FILE} not found, cannot confirm enable_deprovisioning and auto_delete are true. Nothing was deleted."
+      exit 1
+    fi
+    for FLAG in enable_deprovisioning auto_delete; do
+      if ! grep -Eiq "^[[:space:]]+${FLAG}:[[:space:]]*\"?true\"?[[:space:]]*$" "$TENANT_CONFIG_FILE"; then
+        echo "ERROR: ${FLAG} is not true for tenant ${TENANT_ID} in ${TENANT_CONFIG_FILE}."
+        echo "Set enable_deprovisioning: true and auto_delete: true in a first PR and let ArgoCD sync it. Nothing was deleted."
+        exit 1
+      fi
+    done
 
     # Generate ArgoApps
     # ---------------------------------------------------------------------------
