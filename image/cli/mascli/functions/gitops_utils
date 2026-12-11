@@ -598,12 +598,439 @@ function manage_customer_mref_password() {
   fi
 }
 
+# =============================================================================
+# Git retry helpers (exponential backoff, error classification)
+# =============================================================================
+# Shared by every retried Git operation against the primary GHE repo (origin, e.g. github.ibm.com) and the secondary
+# GHEC repo (GHE_MIRROR_URL, e.g. ibm.ghe.com): clone, push of the working branch and the mirror push.
+# NOT used by the Git lock branch acquisition or the Redis lock functions, which have their own fixed retry semantics.
+#
+# Environment variables (all optional, read on every call so a caller can override them for a single call).
+# They are deliberately NOT given a value when this file is sourced, so "not set" can be told apart from "set to the default":
+#   GITOPS_GIT_RETRY_MAX_ATTEMPTS  - total attempts per operation (default 5, git_push_with_retries 20)
+#   GITOPS_GIT_RETRY_INITIAL_DELAY - seconds before the first retry, also the fixed delay for non-fast-forward (default 5, git_push_with_retries 10)
+#   GITOPS_GIT_RETRY_MAX_DELAY     - cap in seconds on any single delay (default 60)
+#   GITOPS_GIT_RETRY_MULTIPLIER    - integer growth factor of the delay between transient failures (default 2)
+# Delay before retry N of a transient failure = min(MAX_DELAY, INITIAL_DELAY * MULTIPLIER^(N-1)), e.g. 5, 10, 20, 40, 60.
+# Precedence for git_push_with_retries: positional argument RETRIES / RETRY_DELAY_SECONDS (when given) > environment variable > default.
+#
+# Timing trade-offs of the exponential backoff (sleep time only, excluding the time the git commands take):
+#   - git_push_with_retries (20 attempts, 10s initial, 60s cap): 10+20+40+16x60 = 1030s (about 17 min) when every attempt fails
+#     transiently, against 19x30 = 570s with the former fixed 30s. A short outage is retried sooner (10s, 20s), a long outage is
+#     tolerated longer. Non-fast-forward rejections use the fixed initial delay: 19x10 = 190s in the worst case, so a busy
+#     repo with many concurrent pushers can run out of attempts sooner than the former 30s spacing would.
+#   - clone and primary push in save_to_target_git_repo (5 attempts, 5s initial): 5+10+20+40 = 75s against 120s (clone) and 150s
+#     (save, 5 retries x 30s) before. The retry window is shorter, so an outage longer than ~75s fails these operations
+#     unless GITOPS_GIT_RETRY_MAX_ATTEMPTS / GITOPS_GIT_RETRY_INITIAL_DELAY are raised.
+#   - mirror push (5 attempts, 5s initial): 75s against 20s (3 attempts x 10s) before, for a push that never fails the caller.
+# No jitter is added, concurrent pipelines that fail together also retry together.
+#
+# Only the output of the git commands themselves is classified, never the lines this code echoes (commands, branch,
+# repository and remote names). Commands run by an attempt must be wrapped in git_retry_exec for their output to be
+# classified; names that git echoes back (URLs, quoted names, ref pairs, refs/...) are removed before matching.
+#
+# Error classes (see git_retry_classify_error):
+#   nonff     - another process pushed first, retried after INITIAL_DELAY (the attempt re-fetches and rebases)
+#   transient - network/DNS/TLS/GitHub 5xx/rate limit errors, retried with exponential backoff
+#   permanent - authentication, permission, bad URL, missing repo/branch, rebase conflict, protected branch: never retried
+#   unknown   - anything else that fails, handled like transient so previous "retry everything" behaviour is kept, but bounded
+#
+# git_retry_run return codes: 0 success, 1 retries exhausted, 3 permanent error (stopped without exhausting the retries).
+# Code 2 is deliberately not used, git_push_with_retries uses it for "pre-push access validation failed".
+
+# Regular expressions (extended, case insensitive) matched against the output of a failed git command.
+# Checked in this order: GIT_RETRY_PATTERNS_FATAL, GIT_RETRY_PATTERNS_NONFF, GIT_RETRY_PATTERNS_TRANSIENT, GIT_RETRY_PATTERNS_PERMANENT
+GIT_RETRY_PATTERNS_FATAL=(
+  'CONFLICT \('
+  'Automatic merge failed'
+  'could not apply'
+  'cannot pull with rebase'
+  'protected branch'
+  'hook declined'
+  'GH006'
+  'GH013'
+)
+GIT_RETRY_PATTERNS_NONFF=(
+  'non-fast-forward'
+  'fetch first'
+  'cannot lock ref'
+  'but expected'
+  'tip of your current branch is behind'
+  'remote contains work that you do not have locally'
+  '\[rejected\]'
+)
+GIT_RETRY_PATTERNS_TRANSIENT=(
+  'rate limit'
+  'abuse detection'
+  'Too Many Requests'
+  'returned error: (429|5[0-9][0-9])'
+  'HTTP (429|5[0-9][0-9])'
+  'Internal Server Error'
+  'Service Unavailable'
+  'Bad Gateway'
+  'Gateway Time-?out'
+  'Could not resolve host'
+  'Temporary failure in name resolution'
+  'Name or service not known'
+  'nodename nor servname'
+  'Connection timed out'
+  'Operation timed out'
+  'Connection reset'
+  'Connection refused'
+  'Failed to connect'
+  'Could not connect'
+  'Network is unreachable'
+  'RPC failed'
+  'early EOF'
+  'unexpected disconnect'
+  'remote end hung up'
+  'SSL_ERROR_SYSCALL'
+  'GnuTLS recv error'
+  'TLS connection'
+  'SSL connection timeout'
+)
+GIT_RETRY_PATTERNS_PERMANENT=(
+  'Authentication failed'
+  'could not read (Username|Password)'
+  'terminal prompts disabled'
+  'Invalid username or password'
+  'Bad credentials'
+  'password authentication was removed'
+  'Permission denied'
+  'Permission to .* denied'
+  'returned error: (401|403)'
+  'HTTP (401|403)'
+  'repository .* not found'
+  'does not appear to be a git repository'
+  'Invalid URL'
+  'URL using bad/illegal format'
+  "couldn't find remote ref"
+)
+
+# Sleeps for the given number of seconds, a single place that tests can intercept
+function git_retry_sleep() {
+  sleep "$1"
+}
+
+# Prints the value of the named environment variable if it is a positive integer, otherwise the default.
+# An unset or empty variable gives the default silently, an invalid value gives the default and a warning on stderr.
+# usage: git_retry_int VARIABLE_NAME DEFAULT
+function git_retry_int() {
+  local VALUE="${!1}"
+  if [[ -z "${VALUE}" ]]; then
+    echo "${2}"
+  elif [[ "${VALUE}" =~ ^[0-9]+$ ]] && (( VALUE > 0 )); then
+    echo "${VALUE}"
+  else
+    echo "$(logts) git_retry: WARNING: ignoring invalid ${1}='${VALUE}', using ${2}" >&2
+    echo "${2}"
+  fi
+}
+
+# Prints the delay in seconds before the retry that follows the given failed attempt: min(MAX, INITIAL * MULTIPLIER^(ATTEMPT-1))
+# usage: git_retry_backoff_delay ATTEMPT [INITIAL_DELAY] [MAX_DELAY] [MULTIPLIER]
+function git_retry_backoff_delay() {
+  local ATTEMPT="${1:-1}"
+  local INITIAL="${2:-$(git_retry_int GITOPS_GIT_RETRY_INITIAL_DELAY 5)}"
+  local MAX="${3:-$(git_retry_int GITOPS_GIT_RETRY_MAX_DELAY 60)}"
+  local MULTIPLIER="${4:-$(git_retry_int GITOPS_GIT_RETRY_MULTIPLIER 2)}"
+  local DELAY="${INITIAL}"
+  local i
+
+  for (( i=1; i<ATTEMPT; i++ )); do
+    DELAY=$(( DELAY * MULTIPLIER ))
+    if (( DELAY >= MAX )); then
+      break
+    fi
+  done
+  if (( DELAY > MAX )); then
+    DELAY="${MAX}"
+  fi
+  echo "${DELAY}"
+}
+
+# Returns 0 if the file matches any of the given regular expressions
+# usage: git_retry_match FILE REGEX...
+function git_retry_match() {
+  local FILE="$1"
+  shift
+  local IFS='|'
+  local REGEX="$*"
+  grep -Eiq -- "${REGEX}" "${FILE}"
+}
+
+# Prints the output of a failed git command without the names git echoes back, so that a branch, repository or remote
+# named like an error pattern (e.g. "conflict", "protected branch", "fetch first") can not be mistaken for the error:
+#   - lines with a ref pair (" * branch X -> FETCH_HEAD", " ! [rejected] X -> Y (reason)") are dropped, keeping only the
+#     "[rejected]" marker and the parenthesised reason of a rejection
+#   - URLs, scp style remotes, quoted names and refs/... paths are removed
+#   - the ref name after "couldn't find remote ref" is removed
+# usage: git_retry_sanitize_output OUTPUT_FILE
+function git_retry_sanitize_output() {
+  sed -E \
+    -e 's#^(.*\[(remote )?rejected\]).* -> .*(\([^()]*\))[[:space:]]*$#\1 \3#' \
+    -e '/\[(remote )?rejected\]/! { /[^[:space:]] -> /d; }' \
+    -e "s#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]'\"]+##g" \
+    -e 's#[A-Za-z0-9_.-]+@[A-Za-z0-9.-]+:[^[:space:]]+##g' \
+    -e "s#'[^']*'##g" \
+    -e 's#"[^"]*"##g' \
+    -e 's#refs/[^[:space:]]+##g' \
+    -e "s#(find remote ref).*#\1#" \
+    "$1"
+}
+
+# Prints the error class (nonff, transient, permanent or unknown) of the output of a failed git command.
+# Only the output of git is expected here, see git_retry_exec, and it is sanitised first, see git_retry_sanitize_output.
+# usage: git_retry_classify_error OUTPUT_FILE
+function git_retry_classify_error() {
+  local FILE
+  FILE=$(mktemp)
+  git_retry_sanitize_output "$1" > "${FILE}"
+  if git_retry_match "${FILE}" "${GIT_RETRY_PATTERNS_FATAL[@]}"; then
+    echo "permanent"
+  elif git_retry_match "${FILE}" "${GIT_RETRY_PATTERNS_NONFF[@]}"; then
+    echo "nonff"
+  elif git_retry_match "${FILE}" "${GIT_RETRY_PATTERNS_TRANSIENT[@]}"; then
+    echo "transient"
+  elif git_retry_match "${FILE}" "${GIT_RETRY_PATTERNS_PERMANENT[@]}"; then
+    echo "permanent"
+  else
+    echo "unknown"
+  fi
+  rm -f "${FILE}"
+}
+
+# Runs a command, showing its output and also recording it (stdout and stderr) for the error classification of the
+# enclosing git_retry_run. Wrap every git command of a retried attempt in it, so that only what git itself printed is
+# classified and not the commands and names the attempt echoes. Outside git_retry_run it just runs the command.
+# usage: git_retry_exec COMMAND [ARGS...]
+function git_retry_exec() {
+  if [[ -z "${GIT_RETRY_CLASS_FILE}" ]]; then
+    "$@"
+    return $?
+  fi
+  "$@" 2>&1 | tee -a "${GIT_RETRY_CLASS_FILE}"
+  return "${PIPESTATUS[0]}"
+}
+
+# Masks credentials in the text read from stdin: the user:password part of any http(s) URL, and the given secret
+# usage: git_retry_mask [SECRET]
+function git_retry_mask() {
+  local SECRET="$1"
+  local LINE
+  sed -E 's#(https?://)[^/@[:space:]]+@#\1****@#g' | while IFS= read -r LINE || [[ -n "${LINE}" ]]; do
+    if [[ -n "${SECRET}" ]]; then
+      LINE=${LINE//"${SECRET}"/****}
+    fi
+    printf '%s\n' "${LINE}"
+  done
+}
+
+# Prints a remote without credentials, for logging. The remote is a URL, or the name of a remote of the clone
+# usage: git_retry_remote_display LOCAL_REPO_DIR REMOTE_NAME_OR_URL
+function git_retry_remote_display() {
+  local REMOTE="$2"
+  if [[ "${REMOTE}" != *://* ]]; then
+    REMOTE=$(git -C "$1" remote get-url "${REMOTE}" 2> /dev/null || echo "$2")
+  fi
+  echo "${REMOTE}" | sed -E 's#(://)[^/@]*@#\1#'
+}
+
+# Runs a command, retrying it with exponential backoff when it fails with a transient error.
+# The command output is captured, classified and printed with credentials masked. Every failed attempt logs the
+# attempt number, error class, remote and the delay before the next attempt. See the header above for the settings.
+# usage: git_retry_run LABEL REMOTE_DISPLAY SECRET_TO_MASK -- COMMAND [ARGS...]
+function git_retry_run() {
+  local LABEL="$1"
+  local REMOTE_DISPLAY="$2"
+  local SECRET="$3"
+  shift 3
+  if [[ "$1" == "--" ]]; then
+    shift
+  fi
+
+  local MAX_ATTEMPTS INITIAL MAX_DELAY MULTIPLIER
+  MAX_ATTEMPTS=$(git_retry_int GITOPS_GIT_RETRY_MAX_ATTEMPTS 5)
+  INITIAL=$(git_retry_int GITOPS_GIT_RETRY_INITIAL_DELAY 5)
+  MAX_DELAY=$(git_retry_int GITOPS_GIT_RETRY_MAX_DELAY 60)
+  MULTIPLIER=$(git_retry_int GITOPS_GIT_RETRY_MULTIPLIER 2)
+  if (( MAX_DELAY < INITIAL )); then
+    MAX_DELAY="${INITIAL}"
+  fi
+
+  # OUTPUT_FILE has everything the attempt printed, shown masked. GIT_RETRY_CLASS_FILE only has the output of the git
+  # commands run through git_retry_exec and is the only thing classified, never the lines the attempt echoes itself
+  local ATTEMPT RC CLASS DELAY OUTPUT_FILE
+  local GIT_RETRY_CLASS_FILE
+  GIT_RETRY_CLASS_FILE=$(mktemp)
+  export GIT_RETRY_CLASS_FILE
+  for (( ATTEMPT=1; ATTEMPT<=MAX_ATTEMPTS; ATTEMPT++ )); do
+    OUTPUT_FILE=$(mktemp)
+    : > "${GIT_RETRY_CLASS_FILE}"
+    "$@" > "${OUTPUT_FILE}" 2>&1
+    RC=$?
+    git_retry_mask "${SECRET}" < "${OUTPUT_FILE}"
+
+    if [[ ${RC} -eq 0 ]]; then
+      rm -f "${OUTPUT_FILE}" "${GIT_RETRY_CLASS_FILE}"
+      if (( ATTEMPT > 1 )); then
+        echo "$(logts) git_retry: ${LABEL} succeeded on attempt ${ATTEMPT}/${MAX_ATTEMPTS} remote=${REMOTE_DISPLAY}"
+      fi
+      return 0
+    fi
+
+    CLASS=$(git_retry_classify_error "${GIT_RETRY_CLASS_FILE}")
+    rm -f "${OUTPUT_FILE}"
+
+    if [[ "${CLASS}" == "permanent" ]]; then
+      rm -f "${GIT_RETRY_CLASS_FILE}"
+      echo "$(logts) git_retry: ${LABEL} attempt ${ATTEMPT}/${MAX_ATTEMPTS} failed (rc=${RC}, class=permanent) remote=${REMOTE_DISPLAY}, permanent error, not retrying"
+      return 3
+    fi
+    if (( ATTEMPT >= MAX_ATTEMPTS )); then
+      rm -f "${GIT_RETRY_CLASS_FILE}"
+      echo "$(logts) git_retry: ${LABEL} attempt ${ATTEMPT}/${MAX_ATTEMPTS} failed (rc=${RC}, class=${CLASS}) remote=${REMOTE_DISPLAY}, giving up"
+      return 1
+    fi
+
+    if [[ "${CLASS}" == "nonff" ]]; then
+      DELAY="${INITIAL}"
+    else
+      DELAY=$(git_retry_backoff_delay "${ATTEMPT}" "${INITIAL}" "${MAX_DELAY}" "${MULTIPLIER}")
+    fi
+    echo "$(logts) git_retry: ${LABEL} attempt ${ATTEMPT}/${MAX_ATTEMPTS} failed (rc=${RC}, class=${CLASS}) remote=${REMOTE_DISPLAY}, next retry in ${DELAY}s"
+    git_retry_sleep "${DELAY}"
+  done
+  rm -f "${GIT_RETRY_CLASS_FILE}"
+  return 1
+}
+
+# Runs git without ever prompting for credentials, so a bad credential fails fast instead of hanging
+function git_noprompt() {
+  GIT_TERMINAL_PROMPT=0 git "$@"
+}
+
+# One attempt at pushing a branch: refresh the origin token, then if the branch exists on the remote fetch it and
+# rebase the local commits onto it, then push. The push never uses --force: when another process pushed first the
+# next attempt fetches and rebases again. A failed rebase is aborted so the clone is left clean.
+# When the origin token can not be refreshed the attempt fails, unless ON_REFRESH_FAILURE is "continue": then it warns and
+# goes on with the existing remote URL (the behaviour git_push_with_retries always had).
+# usage: git_push_branch_attempt LOCAL_REPO_DIR GIT_BRANCH REMOTE_NAME_OR_URL [REMOTE_DISPLAY] [ON_REFRESH_FAILURE]
+function git_push_branch_attempt() {
+  local REPO_DIR="$1"
+  local BRANCH="$2"
+  local REMOTE="$3"
+  local REMOTE_LABEL="${4:-${REMOTE}}"
+  local ON_REFRESH_FAILURE="${5:-fail}"
+  local RC
+
+  if [[ "${REMOTE}" == "origin" ]]; then
+    if ! github_refresh_origin_token "${REPO_DIR}"; then
+      if [[ "${ON_REFRESH_FAILURE}" == "continue" ]]; then
+        echo "$(logts) git: WARNING: could not refresh the credentials of origin, continuing with the existing remote URL"
+      else
+        echo "$(logts) git: could not refresh the credentials of origin"
+        return 1
+      fi
+    fi
+  fi
+
+  echo ""
+  echo "$(logts) git ls-remote --exit-code --heads ${REMOTE_LABEL} ${BRANCH}"
+  echo "-------------------------------------------------"
+  git_retry_exec git_noprompt -C "${REPO_DIR}" ls-remote --exit-code --heads "${REMOTE}" "${BRANCH}" > /dev/null
+  RC=$?
+  if [[ ${RC} -eq 0 ]]; then
+    echo ""
+    echo "$(logts) git fetch ${REMOTE_LABEL} ${BRANCH}"
+    echo "-------------------------------------------------"
+    git_retry_exec git_noprompt -C "${REPO_DIR}" fetch "${REMOTE}" "${BRANCH}" || return $?
+
+    echo ""
+    echo "$(logts) git pull --rebase ${REMOTE_LABEL} ${BRANCH}"
+    echo "-------------------------------------------------"
+    git_retry_exec git_noprompt -C "${REPO_DIR}" pull --rebase "${REMOTE}" "${BRANCH}"
+    RC=$?
+    if [[ ${RC} -ne 0 ]]; then
+      git -C "${REPO_DIR}" rebase --abort > /dev/null 2>&1
+      return ${RC}
+    fi
+  elif [[ ${RC} -eq 2 ]]; then
+    echo "$(logts) git: branch ${BRANCH} does not exist on ${REMOTE_LABEL} yet, nothing to pull"
+  else
+    return ${RC}
+  fi
+
+  echo ""
+  if [[ "${REMOTE}" == "origin" ]]; then
+    echo "$(logts) git push -u origin ${BRANCH}"
+    echo "-------------------------------------------------"
+    github_log_push_auth "${REPO_DIR}"
+    git_retry_exec git_noprompt -C "${REPO_DIR}" push -u origin "${BRANCH}"
+  else
+    echo "$(logts) git push ${REMOTE_LABEL} ${BRANCH}"
+    echo "-------------------------------------------------"
+    git_retry_exec git_noprompt -C "${REPO_DIR}" push "${REMOTE}" "refs/heads/${BRANCH}:refs/heads/${BRANCH}"
+  fi
+}
+
+# Pushes a branch to a remote of the clone, retrying with exponential backoff, see git_push_branch_attempt
+# usage: git_push_branch_with_retry LABEL LOCAL_REPO_DIR GIT_BRANCH [REMOTE_NAME_OR_URL] [SECRET_TO_MASK] [REMOTE_DISPLAY] [ON_REFRESH_FAILURE]
+# Returns the git_retry_run return codes
+function git_push_branch_with_retry() {
+  local LABEL="$1"
+  local REPO_DIR="$2"
+  local BRANCH="$3"
+  local REMOTE="${4:-origin}"
+  local SECRET="$5"
+  local REMOTE_LABEL="$6"
+  local ON_REFRESH_FAILURE="$7"
+
+  if [[ -z "${REMOTE_LABEL}" ]]; then
+    REMOTE_LABEL=$(git_retry_remote_display "${REPO_DIR}" "${REMOTE}")
+  fi
+  git_retry_run "${LABEL}" "${REMOTE_LABEL}" "${SECRET}" -- \
+    git_push_branch_attempt "${REPO_DIR}" "${BRANCH}" "${REMOTE}" "${REMOTE_LABEL}" "${ON_REFRESH_FAILURE}"
+}
+
+
+
+# One attempt at pushing a branch to the secondary (mirror) repo, run by git_retry_run from mirror_push_to_secondary_remote.
+# Renews the GitHub App token (cached, see github_app_get_token) when the App is used, then pulls (rebase) the branch
+# if it exists on the mirror and pushes it, see git_push_branch_attempt.
+# usage: mirror_push_attempt LOCAL_REPO_DIR BRANCH MIRROR_URL USE_APP HOST ORG REPO PAT_AUTH_URL
+function mirror_push_attempt() {
+  local REPO_DIR="$1"
+  local BRANCH="$2"
+  local URL="$3"
+  local USE_APP="$4"
+  local HOST="$5"
+  local ORG="$6"
+  local REPO="$7"
+  local AUTH_URL="$8"
+
+  if [[ "${USE_APP}" == "true" ]]; then
+    local TOKEN
+    TOKEN=$(github_app_get_token "${HOST}" "${ORG}" "${REPO}" "${GHC_GITHUB_APP_ID}" "${GHC_GITHUB_APP_PRIVATE_KEY}")
+    if [[ -z "${TOKEN}" ]]; then
+      echo "$(logts) mirror: no GitHub App token for ${ORG}/${REPO} on ${HOST}"
+      return 1
+    fi
+    AUTH_URL="https://x-access-token:${TOKEN}@${HOST}/${ORG}/${REPO}.git"
+    echo "$(logts) mirror: pushing with GitHub App ${GHC_GITHUB_APP_ID} (GHC_GITHUB_APP_ID/GHC_GITHUB_APP_PRIVATE_KEY) to ${HOST}/${ORG}/${REPO}"
+  else
+    echo "$(logts) mirror: pushing with GHC_GITHUB_PAT (GHC_GITHUB_APP_ID/GHC_GITHUB_APP_PRIVATE_KEY not set) to ${URL}"
+  fi
+  git_push_branch_attempt "${REPO_DIR}" "${BRANCH}" "${AUTH_URL}" "${URL}"
+}
+
 # Mirrors a branch that was just pushed to the primary GitOps repo to a second GitHub instance repo.
 # Each attempt first pulls (rebase) the branch from the mirror, if it exists there, and then pushes, so
 # commits made directly on the mirror do not cause the push to be rejected. The local clone is reset to
 # its original commit afterwards so the caller never sees mirror-only changes.
 # Callers must only call this when GHE_MIRROR_URL is set. It never fails the caller: a mirror failure
 # is logged as a warning so it can not block the primary GitOps flow.
+# Retries follow the shared policy of the Git retry helpers above (GITOPS_GIT_RETRY_* variables).
 #
 # Environment variables:
 #   GHE_MIRROR_URL  - full https URL of the mirror repo, e.g. https://ibm.ghe.com/sw-gitops/maximo-test
@@ -643,65 +1070,21 @@ function mirror_push_to_secondary_remote() {
     # Insert the credentials after the scheme: https://host/org/repo -> https://git:PAT@host/org/repo
     MIRROR_AUTH_URL="https://git:${MIRROR_SECRET}@${MIRROR_URL#https://}"
   fi
-  local mirror_retries=3
-  local mirror_delay=10
   local mirror_rc=1
-  local m
 
   # Remember where the primary push left the clone so it can be restored after mirroring
   local ORIG_HEAD
   ORIG_HEAD=$(git -C "${MIRROR_REPO_DIR}" rev-parse HEAD)
 
-  for (( m=1; m<=mirror_retries; m++ )); do
-    if [[ "${MIRROR_USE_APP}" == "true" ]]; then
-      MIRROR_SECRET=$(github_app_get_token "${MIRROR_HOST}" "${MIRROR_ORG}" "${MIRROR_REPO}" "${GHC_GITHUB_APP_ID}" "${GHC_GITHUB_APP_PRIVATE_KEY}")
-      if [[ -z "${MIRROR_SECRET}" ]]; then
-        mirror_rc=1
-        echo "$(logts) mirror: attempt ${m} of ${mirror_retries} failed, no GitHub App token for ${MIRROR_ORG}/${MIRROR_REPO} on ${MIRROR_HOST}"
-        if (( m < mirror_retries )); then
-          sleep ${mirror_delay}
-        fi
-        continue
-      fi
-      MIRROR_AUTH_URL="https://x-access-token:${MIRROR_SECRET}@${MIRROR_HOST}/${MIRROR_ORG}/${MIRROR_REPO}.git"
-    fi
-
-    # Step 1: pull first, but only if the branch already exists on the mirror
-    echo ""
-    echo "$(logts) git pull --rebase ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
-    echo "-------------------------------------------------"
-    if git -C "${MIRROR_REPO_DIR}" ls-remote --exit-code --heads "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" > /dev/null 2>&1; then
-      # Mask the PAT token in any git output
-      git -C "${MIRROR_REPO_DIR}" pull --rebase "${MIRROR_AUTH_URL}" "${MIRROR_BRANCH}" 2>&1 | sed "s/${MIRROR_SECRET}/****/g"
-      if [[ ${PIPESTATUS[0]} -ne 0 ]]; then
-        echo "$(logts) mirror: pull --rebase failed, aborting rebase"
-        git -C "${MIRROR_REPO_DIR}" rebase --abort > /dev/null 2>&1
-      fi
-    else
-      echo "$(logts) mirror: branch ${MIRROR_BRANCH} does not exist on the mirror yet, nothing to pull"
-    fi
-
-    # Step 2: push
-    echo ""
-    echo "$(logts) git push ${MIRROR_URL} ${MIRROR_BRANCH} (mirror)"
-    echo "-------------------------------------------------"
-    if [[ "${MIRROR_USE_APP}" == "true" ]]; then
-      echo "$(logts) mirror: pushing with GitHub App ${GHC_GITHUB_APP_ID} (GHC_GITHUB_APP_ID/GHC_GITHUB_APP_PRIVATE_KEY) to ${MIRROR_HOST}/${MIRROR_ORG}/${MIRROR_REPO}"
-    else
-      echo "$(logts) mirror: pushing with GHC_GITHUB_PAT (GHC_GITHUB_APP_ID/GHC_GITHUB_APP_PRIVATE_KEY not set) to ${MIRROR_URL}"
-    fi
-    git -C "${MIRROR_REPO_DIR}" push "${MIRROR_AUTH_URL}" \
-      "refs/heads/${MIRROR_BRANCH}:refs/heads/${MIRROR_BRANCH}" 2>&1 | sed "s/${MIRROR_SECRET}/****/g"
-    mirror_rc=${PIPESTATUS[0]}
-    if [[ ${mirror_rc} -eq 0 ]]; then
-      echo "$(logts) mirror: pushed ${MIRROR_BRANCH} to ${MIRROR_URL}"
-      break
-    fi
-    if (( m < mirror_retries )); then
-      echo "$(logts) mirror: attempt ${m} of ${mirror_retries} failed (rc: ${mirror_rc}), retry in ${mirror_delay}s"
-      sleep ${mirror_delay}
-    fi
-  done
+  # Same retry policy as the primary push (git_retry_run): exponential backoff for transient errors, fetch and
+  # rebase again when the mirror is ahead (never --force), no retry for permanent errors.
+  # A GitHub App token is renewed on every attempt inside mirror_push_attempt
+  git_retry_run "mirror push" "${MIRROR_URL}" "${MIRROR_SECRET}" -- \
+    mirror_push_attempt "${MIRROR_REPO_DIR}" "${MIRROR_BRANCH}" "${MIRROR_URL}" "${MIRROR_USE_APP}" "${MIRROR_HOST}" "${MIRROR_ORG}" "${MIRROR_REPO}" "${MIRROR_AUTH_URL}"
+  mirror_rc=$?
+  if [[ ${mirror_rc} -eq 0 ]]; then
+    echo "$(logts) mirror: pushed ${MIRROR_BRANCH} to ${MIRROR_URL}"
+  fi
 
   # Restore the clone to the commit the primary push left it on
   git -C "${MIRROR_REPO_DIR}" reset --hard "${ORIG_HEAD}" > /dev/null 2>&1
@@ -857,20 +1240,174 @@ function github_api_token() {
   fi
 }
 
-function clone_target_git_repo() {
-  GITHUB_HOST=$1
-  GITHUB_ORG=$2
-  GITHUB_REPO=$3
-  GIT_BRANCH=$4
-  LOCAL_DIR=$5
-  SSH_PATH=$6
-  CURRENT_DIR=$PWD
-  cd $LOCAL_DIR
+# Checks write access to one git remote with a dry-run push (nothing is sent). A dry-run push authenticates against
+# the receive-pack endpoint, so it fails if the repo does not exist or the credentials can not push to it, which
+# DNS or plain HTTP connectivity checks would not detect. Credentials are masked in the output.
+# usage: git_check_remote_push_access LABEL LOCAL_REPO_DIR REMOTE_NAME_OR_URL GIT_BRANCH [SECRET_TO_MASK]
+function git_check_remote_push_access() {
+  local LABEL="$1"
+  local REPO_DIR="$2"
+  local REMOTE="$3"
+  local BRANCH="$4"
+  local SECRET="$5"
+  local OUTPUT RC
 
-  retries=5
-  retry_delay=30
+  # --force so a remote that is ahead (resolved later by pull --rebase) is not reported as a failure
+  OUTPUT=$(GIT_TERMINAL_PROMPT=0 git -C "${REPO_DIR}" push --dry-run --force --no-verify "${REMOTE}" "refs/heads/${BRANCH}:refs/heads/${BRANCH}" 2>&1)
+  RC=$?
+  if [[ ${RC} -ne 0 ]]; then
+    if [[ -n "${SECRET}" ]]; then
+      OUTPUT=${OUTPUT//"${SECRET}"/****}
+    fi
+    echo "$(logts) git_precheck: ERROR: ${LABEL} repository access check failed (rc: ${RC})"
+    echo "${OUTPUT}" | sed 's/^/    /'
+  fi
+  return ${RC}
+}
 
-for ((attempt=1; attempt<=retries; attempt++)); do
+# Pre-push validation, run once before a save/push operation pushes to the primary GHE repo (origin) and then
+# mirrors to the secondary GHEC repo (GHE_MIRROR_URL). Only runs when GHE_MIRROR_URL is set and non-empty, otherwise
+# it does nothing and returns 0, so the primary push behaves as it always has.
+# Both repos are always checked and every failure is reported, so a single run shows everything that needs fixing.
+# Returns 1 if either repo can not be pushed to, in which case the caller must not push to either remote.
+#
+# Environment variables:
+#   GHE_MIRROR_URL  - full https URL of the secondary repo, e.g. https://ibm.ghe.com/sw-gitops/maximo-test
+#   GHC_GITHUB_APP_ID and GHC_GITHUB_APP_PRIVATE_KEY - GitHub App of the secondary GitHub instance (preferred)
+#   GHC_GITHUB_PAT  - PAT for the secondary GitHub instance, used when the GitHub App is not configured
+#
+# usage: validate_gitops_push_access LOCAL_REPO_DIR GIT_BRANCH
+function validate_gitops_push_access() {
+  local REPO_DIR="$1"
+  local BRANCH="$2"
+  local EFFECTIVE_MIRROR_URL="${GITOPS_TEST_PRECHECK_MIRROR_URL:-${GHE_MIRROR_URL}}"
+
+  if [[ -z "${EFFECTIVE_MIRROR_URL}" ]]; then
+    return 0
+  fi
+
+  echo ""
+  if [[ -n "${GITOPS_TEST_PRECHECK_MIRROR_URL:-}" ]]; then
+    echo "$(logts) gitops_test_hook: overriding GHE_MIRROR_URL for pre-check test"
+  fi
+  echo "$(logts) git_precheck: validating push access to the primary and secondary (GHE_MIRROR_URL) repositories before pushing"
+  echo "-------------------------------------------------"
+  local FAILED=0
+
+  # Primary repo: origin of the clone, using its configured credentials (GitHub App token refreshed, PAT or SSH)
+  local ORIGIN_URL ORIGIN_DISPLAY ORIGIN_SECRET
+  ORIGIN_URL=$(git -C "${REPO_DIR}" remote get-url origin 2> /dev/null)
+  ORIGIN_DISPLAY="${ORIGIN_URL}"
+  if [[ "${ORIGIN_URL}" == https://*@* ]]; then
+    ORIGIN_DISPLAY="https://${ORIGIN_URL#*@}"
+  fi
+  if ! github_refresh_origin_token "${REPO_DIR}"; then
+    echo "$(logts) git_precheck: ERROR: primary (${ORIGIN_DISPLAY}) repository access check failed, could not get credentials"
+    FAILED=1
+  else
+    ORIGIN_URL=$(git -C "${REPO_DIR}" remote get-url origin 2> /dev/null)
+    if [[ "${ORIGIN_URL}" =~ ^https://[^:@/]+:([^@/]+)@ ]]; then
+      ORIGIN_SECRET="${BASH_REMATCH[1]}"
+    fi
+    if git_check_remote_push_access "primary (${ORIGIN_DISPLAY})" "${REPO_DIR}" origin "${BRANCH}" "${ORIGIN_SECRET}"; then
+      echo "$(logts) git_precheck: primary (${ORIGIN_DISPLAY}) repository access OK"
+    else
+      FAILED=1
+    fi
+  fi
+
+  # Secondary repo: GHE_MIRROR_URL, using the GHC GitHub App if configured, otherwise GHC_GITHUB_PAT
+  local MIRROR_URL="${EFFECTIVE_MIRROR_URL%/}"
+  local MIRROR_LABEL="secondary (${MIRROR_URL})"
+  local MIRROR_HOST MIRROR_ORG MIRROR_REPO MIRROR_SECRET MIRROR_AUTH_URL
+  if [[ ! "${MIRROR_URL}" =~ ^https://([^/]+)/([^/]+)/([^/]+)$ ]]; then
+    echo "$(logts) git_precheck: ERROR: ${MIRROR_LABEL} repository access check failed, can not read host/org/repo from GHE_MIRROR_URL"
+    FAILED=1
+  else
+    MIRROR_HOST=${BASH_REMATCH[1]}
+    MIRROR_ORG=${BASH_REMATCH[2]}
+    MIRROR_REPO=${BASH_REMATCH[3]%.git}
+    if [[ -n "${GHC_GITHUB_APP_ID}" && -n "${GHC_GITHUB_APP_PRIVATE_KEY}" ]]; then
+      MIRROR_SECRET=$(github_app_get_token "${MIRROR_HOST}" "${MIRROR_ORG}" "${MIRROR_REPO}" "${GHC_GITHUB_APP_ID}" "${GHC_GITHUB_APP_PRIVATE_KEY}")
+      if [[ -n "${MIRROR_SECRET}" ]]; then
+        MIRROR_AUTH_URL="https://x-access-token:${MIRROR_SECRET}@${MIRROR_HOST}/${MIRROR_ORG}/${MIRROR_REPO}.git"
+      else
+        echo "$(logts) git_precheck: ERROR: ${MIRROR_LABEL} repository access check failed, no GitHub App token (GHC_GITHUB_APP_ID=${GHC_GITHUB_APP_ID})"
+        FAILED=1
+      fi
+    elif [[ -n "${GHC_GITHUB_PAT}" ]]; then
+      MIRROR_SECRET="${GHC_GITHUB_PAT}"
+      MIRROR_AUTH_URL="https://git:${MIRROR_SECRET}@${MIRROR_URL#https://}"
+    else
+      echo "$(logts) git_precheck: ERROR: ${MIRROR_LABEL} repository access check failed, neither the GitHub App (GHC_GITHUB_APP_ID, GHC_GITHUB_APP_PRIVATE_KEY) nor GHC_GITHUB_PAT is set"
+      FAILED=1
+    fi
+
+    if [[ -n "${MIRROR_AUTH_URL}" ]]; then
+      if git_check_remote_push_access "${MIRROR_LABEL}" "${REPO_DIR}" "${MIRROR_AUTH_URL}" "${BRANCH}" "${MIRROR_SECRET}"; then
+        echo "$(logts) git_precheck: ${MIRROR_LABEL} repository access OK"
+      else
+        FAILED=1
+      fi
+    fi
+  fi
+
+  if [[ ${FAILED} -ne 0 ]]; then
+    echo "$(logts) git_precheck: ERROR: repository access validation failed, not pushing to any remote"
+    return 1
+  fi
+  return 0
+}
+
+# Opt-in test hook executed only after validate_gitops_push_access succeeds.
+# Disabled by default: does nothing unless one of the GITOPS_TEST_POST_PRECHECK_* variables is set.
+# Environment variables:
+#   GITOPS_TEST_POST_PRECHECK_DELAY_SECONDS       - positive integer seconds to wait after pre-check succeeds
+#   GITOPS_TEST_POST_PRECHECK_PRIMARY_REMOTE_URL  - URL to set on origin in LOCAL_REPO_DIR after the delay
+#   GITOPS_TEST_POST_PRECHECK_MIRROR_URL          - URL to override GHE_MIRROR_URL in this process after the delay
+# usage: gitops_apply_post_precheck_test_hook LOCAL_REPO_DIR
+function gitops_apply_post_precheck_test_hook() {
+  local REPO_DIR="$1"
+  local DELAY="${GITOPS_TEST_POST_PRECHECK_DELAY_SECONDS:-}"
+  local PRIMARY_URL="${GITOPS_TEST_POST_PRECHECK_PRIMARY_REMOTE_URL:-}"
+  local MIRROR_URL="${GITOPS_TEST_POST_PRECHECK_MIRROR_URL:-}"
+
+  if [[ -z "${DELAY}" && -z "${PRIMARY_URL}" && -z "${MIRROR_URL}" ]]; then
+    return 0
+  fi
+
+  if [[ -n "${DELAY}" ]]; then
+    if [[ "${DELAY}" =~ ^[0-9]+$ ]] && (( DELAY > 0 )); then
+      echo "$(logts) gitops_test_hook: waiting ${DELAY}s after successful pre-check before push"
+      git_retry_sleep "${DELAY}"
+    else
+      echo "$(logts) gitops_test_hook: WARNING: ignoring invalid GITOPS_TEST_POST_PRECHECK_DELAY_SECONDS='${DELAY}'" >&2
+    fi
+  fi
+
+  if [[ -n "${PRIMARY_URL}" ]]; then
+    echo "$(logts) gitops_test_hook: overriding origin remote URL in ${REPO_DIR} for test"
+    git -C "${REPO_DIR}" remote set-url origin "${PRIMARY_URL}"
+  fi
+
+  if [[ -n "${MIRROR_URL}" ]]; then
+    echo "$(logts) gitops_test_hook: overriding GHE_MIRROR_URL for test"
+    export GHE_MIRROR_URL="${MIRROR_URL}"
+  fi
+}
+
+# One attempt at cloning a branch of the target repo into the current directory, run by git_retry_run from
+# clone_target_git_repo. A partial clone left by a failed attempt is removed.
+# usage: git_clone_attempt GITHUB_HOST GITHUB_ORG GITHUB_REPO GIT_BRANCH LOCAL_DIR SSH_PATH
+function git_clone_attempt() {
+  local GITHUB_HOST=$1
+  local GITHUB_ORG=$2
+  local GITHUB_REPO=$3
+  local GIT_BRANCH=$4
+  local LOCAL_DIR=$5
+  local SSH_PATH=$6
+  local CLONE_RC GIT_CREDENTIALS
+
   if [ "$SSH_PATH" == "false" ]; then
     echo ""
     if github_app_enabled; then
@@ -884,31 +1421,42 @@ for ((attempt=1; attempt<=retries; attempt++)); do
       echo "$(logts) git: failed to get credentials for $GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO"
       CLONE_RC=1
     else
-      git clone https://${GIT_CREDENTIALS}@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH
+      git_retry_exec git_noprompt clone https://${GIT_CREDENTIALS}@$GITHUB_HOST/$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH
       CLONE_RC=$?
     fi
     unset GIT_CREDENTIALS
-    (exit ${CLONE_RC})
   else
     echo ""
     echo "$(logts) git -c \"core.sshCommand=ssh -i $SSH_PATH -F /dev/null\" clone git@$GITHUB_HOST:$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH"
     echo "-------------------------------------------------"
-    git -c "core.sshCommand=ssh -i $SSH_PATH -F /dev/null" clone git@$GITHUB_HOST:$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH
+    git_retry_exec git -c "core.sshCommand=ssh -i $SSH_PATH -F /dev/null" clone git@$GITHUB_HOST:$GITHUB_ORG/$GITHUB_REPO.git -b $GIT_BRANCH
+    CLONE_RC=$?
   fi
 
-  if [[ $? -eq 0 ]]; then
-    break
+  if [[ ${CLONE_RC} -ne 0 ]]; then
+    rm -rf "${LOCAL_DIR}/${GITHUB_REPO}"
   fi
+  return ${CLONE_RC}
+}
 
-  rm -rf "${LOCAL_DIR}/${GITHUB_REPO}"
+# Clones the target repo into LOCAL_DIR, retrying with exponential backoff on transient errors (see git_retry_run).
+# Exits the shell with 1 if the clone fails, as it always has.
+function clone_target_git_repo() {
+  GITHUB_HOST=$1
+  GITHUB_ORG=$2
+  GITHUB_REPO=$3
+  GIT_BRANCH=$4
+  LOCAL_DIR=$5
+  SSH_PATH=$6
+  CURRENT_DIR=$PWD
+  cd $LOCAL_DIR
 
-  if (( attempt < retries )); then
-    sleep "$retry_delay"
-  else
-    echo "git: Failed to clone ${GITHUB_REPO} branch ${GIT_BRANCH} after ${retries} attempts, exit with error"
+  git_retry_run "clone" "https://${GITHUB_HOST}/${GITHUB_ORG}/${GITHUB_REPO}.git" "" -- \
+    git_clone_attempt "$GITHUB_HOST" "$GITHUB_ORG" "$GITHUB_REPO" "$GIT_BRANCH" "$LOCAL_DIR" "$SSH_PATH"
+  if [[ $? -ne 0 ]]; then
+    echo "git: Failed to clone ${GITHUB_REPO} branch ${GIT_BRANCH}, exit with error"
     exit 1
   fi
-done
   cd $PWD
 }
 
@@ -942,56 +1490,26 @@ function save_to_target_git_repo() {
     echo "$(logts) git commit -m \"$COMMIT_MSG\""
     echo "-------------------------------------------------"
     git commit -m "$COMMIT_MSG" || exit 1
-    retries=5
-    interval=30
-    index=0
-    while true; do
-      return_code=0
-      echo ""
-      echo "$(logts) git fetch origin $GIT_BRANCH"
-      echo "-------------------------------------------------"
-      github_refresh_origin_token "$PWD" || return_code=$?
-      git fetch origin $GIT_BRANCH || return_code=$?
 
-      if [ $return_code -eq 0 ]; then
-        echo ""
-        echo "$(logts) git pull origin --rebase"
-        echo "-------------------------------------------------"
-        git pull origin --rebase || return_code=$?
+    # Validate access to the primary and secondary (GHE_MIRROR_URL) repos once, before any push to either
+    if ! validate_gitops_push_access "$PWD" "$GIT_BRANCH"; then
+      echo "git: Pre-push repository access validation failed for branch $GIT_BRANCH, nothing was pushed, exit with error"
+      exit 1
+    fi
+    gitops_apply_post_precheck_test_hook "$PWD"
 
-        if [ $return_code -eq 0 ]; then
-          echo ""
-          echo "$(logts) git pull origin $GIT_BRANCH --rebase"
-          echo "-------------------------------------------------"
-          git pull origin $GIT_BRANCH --rebase || return_code=$?
-
-          if [ $return_code -eq 0 ]; then
-            echo ""
-            echo "$(logts) git push -u origin $GIT_BRANCH"
-            echo "-------------------------------------------------"
-            github_log_push_auth "$PWD"
-            git push -u origin $GIT_BRANCH || return_code=$?
-          fi
-        fi
+    # fetch, pull --rebase and push (never --force), retried with exponential backoff, see git_push_branch_with_retry
+    git_push_branch_with_retry "primary push" "$PWD" "$GIT_BRANCH"
+    if [ $? -eq 0 ]; then
+      echo "git: Pushing changes to branch $GIT_BRANCH success"
+      if [[ -n "${GHE_MIRROR_URL}" ]]; then
+        mirror_push_to_secondary_remote "$PWD" "$GIT_BRANCH"
       fi
-  
-      if [ $return_code -eq 0 ]; then
-        echo "git: Pushing changes to branch $GIT_BRANCH success"
-        if [[ -n "${GHE_MIRROR_URL}" ]]; then
-          mirror_push_to_secondary_remote "$PWD" "$GIT_BRANCH"
-        fi
-        sleep 10
-        break
-      fi
-
-      if [[ ${index} -eq ${retries} ]]; then
-        echo "git: Pushing changes to branch $GIT_BRANCH failed even after $retries retries, exit with error"
-        exit 1
-      fi
-      echo "git: Pushing changes to branch $GIT_BRANCH failed, retry after $interval sec ..."
-      sleep $interval
-      ((index++))
-    done
+      sleep 10
+    else
+      echo "git: Pushing changes to branch $GIT_BRANCH failed, exit with error"
+      exit 1
+    fi
   else
     echo "No changes found so no commit made"
   fi
@@ -1497,51 +2015,48 @@ function clone_and_lock_target_git_repo() {
 
 
 # rebases then attempts to push the git repo
-# if the push fails, the rebase and push will be retried after RETRY_DELAY_SECONDS delay up to RETRIES times
+# if the push fails, the fetch, rebase and push will be retried up to RETRIES times (see git_push_branch_with_retry)
+# non-fast-forward rejections are retried after RETRY_DELAY_SECONDS, transient network errors with exponential backoff
+# starting at RETRY_DELAY_SECONDS, and permanent errors (authentication, permission, bad URL) are not retried
 # the retry logic is there in case another process pushes a commit to the repo in between the rebase and push, causing errors like this:
 #    ! [rejected]        master -> master (fetch first)
 #    ! [remote rejected] master -> master (cannot lock ref 'refs/heads/master': is at x but expected y)
+# RETRIES (4th argument) and RETRY_DELAY_SECONDS (5th argument) override GITOPS_GIT_RETRY_MAX_ATTEMPTS and
+# GITOPS_GIT_RETRY_INITIAL_DELAY, which override the defaults of 20 attempts and 10s
+# if the origin token can not be refreshed, the push goes on with the existing remote URL (as it always did)
+# returns 0 on success, 1 if the push failed, 2 if the pre-push access validation failed (nothing was pushed)
 function git_push_with_retries {
   GITHUB_REPO="$1"
   GIT_BRANCH="$2"
   LOCAL_DIR="$3"
-  RETRIES=${4:-20}
-  RETRY_DELAY_SECONDS=${5:-30}
+  # Precedence: positional argument > GITOPS_GIT_RETRY_* environment variable > default (20 attempts, 10s initial delay)
+  RETRIES=${4:-$(git_retry_int GITOPS_GIT_RETRY_MAX_ATTEMPTS 20)}
+  RETRY_DELAY_SECONDS=${5:-$(git_retry_int GITOPS_GIT_RETRY_INITIAL_DELAY 10)}
 
   GITOPS_REPO_DIR="${LOCAL_DIR}/${GITHUB_REPO}"
 
-  for (( c=1; c<="${RETRIES}"; c++ )); do
-
-    echo
-    echo "git_push_with_retries: attempt ${c} of ${RETRIES}"
-    echo "================================================="
-
-    echo
-    echo "$(logts) git pull origin $GIT_BRANCH --rebase"
-    echo "-------------------------------------------------"
-    github_refresh_origin_token "${GITOPS_REPO_DIR}" || true
-    git -C "${GITOPS_REPO_DIR}" pull origin "${GIT_BRANCH}" --rebase
-
-    echo
-    echo "$(logts) git push -u origin ${GIT_BRANCH}"
-    echo "-------------------------------------------------"
-    git -C "${GITOPS_REPO_DIR}" push -u origin "${GIT_BRANCH}"
-    rc=$?
-    if [[ $rc == "0" ]]; then
-      echo ""
-      echo "git_push_with_retries: success"
-      echo "================================================="
-      if [[ -n "${GHE_MIRROR_URL}" ]]; then
-        mirror_push_to_secondary_remote "${GITOPS_REPO_DIR}" "${GIT_BRANCH}"
-      fi
-      return 0
-    fi
-
+  # Validate access to the primary and secondary (GHE_MIRROR_URL) repos once, before any push to either.
+  # Returns 2 when the validation fails so callers can tell nothing was pushed.
+  if ! validate_gitops_push_access "${GITOPS_REPO_DIR}" "${GIT_BRANCH}"; then
     echo ""
-    echo "git_push_with_retries: failed (rc: ${rc}), retry in ${RETRY_DELAY_SECONDS}s"
-    echo "..."
-    sleep $RETRY_DELAY_SECONDS
-  done
+    echo "git_push_with_retries: pre-push repository access validation failed, nothing was pushed"
+    echo "================================================="
+    return 2
+  fi
+  gitops_apply_post_precheck_test_hook "${GITOPS_REPO_DIR}"
+
+  GITOPS_GIT_RETRY_MAX_ATTEMPTS="${RETRIES}" GITOPS_GIT_RETRY_INITIAL_DELAY="${RETRY_DELAY_SECONDS}" \
+    git_push_branch_with_retry "primary push" "${GITOPS_REPO_DIR}" "${GIT_BRANCH}" origin "" "" continue
+  local rc=$?
+  if [[ $rc -eq 0 ]]; then
+    echo ""
+    echo "git_push_with_retries: success"
+    echo "================================================="
+    if [[ -n "${GHE_MIRROR_URL}" ]]; then
+      mirror_push_to_secondary_remote "${GITOPS_REPO_DIR}" "${GIT_BRANCH}"
+    fi
+    return 0
+  fi
 
   echo ""
   echo "git_push_with_retries: non-recoverable failure"
@@ -1640,6 +2155,11 @@ function save_and_unlock_target_git_repo {
   fi
 
   git_push_with_retries "${GITHUB_REPO}" "${GIT_BRANCH}" "${LOCAL_DIR}"
+  PUSH_RC=$?
+  if [[ ${PUSH_RC} -eq 2 ]]; then
+    # Pre-push access validation failed and nothing was pushed, fail instead of continuing (exit trap unlocks the repo)
+    exit ${PUSH_RC}
+  fi
 
 
   # unlock_git_repo exit trap function registered in clone_and_lock_target_git_repo
