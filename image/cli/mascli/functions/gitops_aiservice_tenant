@@ -30,7 +30,7 @@ ibm_aiservice_tenant(required):
       --tenant-scheduling-config-file ${COLOR_YELLOW}TENANT_SCHEDULING_CONFIG_FILE${TEXT_RESET}             Path to tenant scheduling configuration file (tolerations and nodeSelector)
       --tenant-operator-config-file ${COLOR_YELLOW}TENANT_OPERATOR_CONFIG_FILE${TEXT_RESET}                 Path to tenant operator configuration file
       --enable-deprovisioning ${COLOR_YELLOW}AISERVICE_ENABLE_DEPROVISIONING${TEXT_RESET}                   When true, the tenant is deprovisioned when its AIServiceTenant CR is deleted
-      --auto-delete ${COLOR_YELLOW}AUTO_DELETE${TEXT_RESET}                                                 When true, the tenant app will sync automatically
+      --auto-delete ${COLOR_YELLOW}AUTO_DELETE${TEXT_RESET}                                                 When true, ArgoCD will prune the tenant's resources automatically when they are removed from the GitOps repo (default: false)
 
 AiService :
 --aiservice-namespace ${COLOR_YELLOW}AISERVICE_NAMESPACE${TEXT_RESET}                                       The namespace where AI Service is deployed
