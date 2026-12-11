@@ -499,8 +499,8 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             list: Ordered list of catalog version strings, newest first.
         """
         return [
+            "v9-261207-amd64",
             "v9-261105-amd64",
-            "v9-261029-amd64",
             "v9-260924-amd64",
         ]
 
@@ -781,6 +781,19 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
 
             targetMongoVersionMajor = targetMongoVersion.split(".")[0]
             currentMongoVersionMajor = currentMongoVersion.split(".")[0]
+
+            # MongoDB can only be upgraded one major version at a time, so block the update if
+            # the catalog target is more than one major version ahead of what is installed
+            # (e.g. 4.4 -> 6.0).  The user must step through the intermediate versions first.
+            if int(targetMongoVersionMajor) - int(currentMongoVersionMajor) > 1:
+                return DetectResult(
+                    ok=False,
+                    message=(
+                        f"Existing MongoDB Community Edition installation at version {currentMongoVersion} cannot be updated directly to version {targetMongoVersion}. "
+                        "MongoDB can only be upgraded one major version at a time, so upgrade MongoDB through the intermediate major versions "
+                        "before running 'mas update'. See https://www.ibm.com/support/pages/node/7172122"
+                    ),
+                )
 
             if targetMongoVersionMajor > currentMongoVersionMajor:
                 self.setParam("mongodb_action", "install")
