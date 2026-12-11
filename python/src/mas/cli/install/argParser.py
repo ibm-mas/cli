@@ -1396,7 +1396,8 @@ db2ArgGroup.add_argument(
     "--db2u-kind",
     dest="db2u_kind",
     required=False,
-    help="Db2 resource kind in the cluster",
+    choices=["db2ucluster", "db2uinstance"],
+    help="Db2 Custom Resource kind to deploy (db2ucluster or db2uinstance). Defaults to db2ucluster if not specified",
 )
 
 # ECK Integration
