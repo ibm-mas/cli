@@ -17,7 +17,7 @@ import logging.handlers
 from typing import Callable, Optional
 from prompt_toolkit import prompt, print_formatted_text, HTML
 
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+from kubernetes.dynamic.exceptions import ApiException, NotFoundError, ResourceNotFoundError, UnauthorizedError
 
 from ..cli import BaseApp
 from ..common.olmApprovals import OlmApprovalDetectionMixin, resolveOlmApprovalTimeout
@@ -83,7 +83,8 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
     # silently ignored. The wizard chooses the instance and the target channel
     # itself (so --next-channel is not honored), it always confirms via its
     # review screen (--no-confirm), and the slack integration flags are only
-    # applied by the non-interactive preamble.
+    # applied by the non-interactive preamble. --service-account has no wizard
+    # step: it is applied up front and explained on the review screen.
     TUI_SUPPORTED_ARGS = {
         "skip_pre_check",
         "accept_license",
@@ -94,6 +95,7 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
         "storage_class_rwx",
         "image_pull_policy",
         "olm_approval_timeout",
+        "service_account_name",
     }
 
     def __init__(self) -> None:
@@ -172,6 +174,10 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
         if args.image_pull_policy and args.image_pull_policy != "":
             self.setParam("image_pull_policy", args.image_pull_policy)
 
+        # Set service_account_name if provided (minimal RBAC, see "mas setup-rbac --action upgrade")
+        if args.service_account_name:
+            self.setParam("service_account_name", args.service_account_name)
+
         # Skip pre-check flag: only rendered into the PipelineRun when set —
         # the pipeline's own default (empty) runs the pre-checks
         if args.skip_pre_check:
@@ -218,6 +224,9 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
         # soon as it is resolved (the TUI path does the same via the
         # instance-selection step field, which prepareUpgrade reads back)
         self.setParam("mas_instance_id", instanceId)
+
+        # Fail early if a custom pipeline service account was requested but does not exist
+        self.validateServiceAccount(instanceId)
 
         # Resolve the upgrade path (shared with the TUI's prepareUpgrade):
         # an explicit --next-channel is a complete override of the derived
@@ -327,6 +336,9 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
         print_formatted_text(HTML(f"<LightSlateGrey>Pipeline Storage Class .......... {self.pipelineStorageClass}</LightSlateGrey>"))
         print_formatted_text(HTML(f"<LightSlateGrey>Pipeline Storage Access Mode .... {self.pipelineStorageAccessMode}</LightSlateGrey>"))
         print_formatted_text(HTML(f"<LightSlateGrey>OLM Approval Mode ............... {self.olmApprovalSummary()}</LightSlateGrey>"))
+        print_formatted_text(
+            HTML(f"<LightSlateGrey>Pipeline Service Account ........ {self.getParam('service_account_name') or 'pipeline (default)'}</LightSlateGrey>")
+        )
 
         if not self.noConfirm:
             print()
@@ -399,6 +411,9 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
         self.noConfirm = True
 
         self.lookupTargetArchitecture()
+
+        # Fail early if a custom pipeline service account was requested but does not exist
+        self.validateServiceAccount(instanceId)
 
         # Resolve the upgrade path (shared with the non-interactive
         # upgrade()): the target-channel step's choice is an explicit target
@@ -733,6 +748,36 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
     # ------------------------------------------------------------------
     # Upgrade path resolution, validations and shared configuration (both paths)
     # ------------------------------------------------------------------
+    def validateServiceAccount(self, instanceId: str) -> None:
+        """Verify that the custom pipeline service account (``--service-account``) exists.
+
+        Does nothing when no custom service account was requested. The account must live in
+        the instance's pipelines namespace, which is where ``mas setup-rbac --action upgrade``
+        creates it; without it the PipelineRun cannot start, so a missing account is reported
+        now rather than after the upgrade has been submitted.
+
+        Only a definite "not found" is fatal. Under minimal RBAC the user running the upgrade
+        may not be allowed to read service accounts, in which case the check cannot be made
+        and is skipped (the lookup failure is logged at debug level).
+
+        Args:
+            instanceId (str): The MAS instance being upgraded.
+        """
+        serviceAccount = self.getParam("service_account_name")
+        if not serviceAccount:
+            return
+
+        namespace = f"mas-{instanceId}-pipelines"
+        try:
+            self.dynamicClient.resources.get(api_version="v1", kind="ServiceAccount").get(name=serviceAccount, namespace=namespace)
+        except (NotFoundError, ResourceNotFoundError):
+            self.fatalError(
+                f"Service account '{serviceAccount}' was not found in namespace '{namespace}'. "
+                f"Create it with 'mas setup-rbac --mas-instance-id {instanceId} --action upgrade', or run without --service-account to use the default 'pipeline' service account"
+            )
+        except (UnauthorizedError, ApiException) as e:
+            logger.debug(f"Unable to verify service account '{serviceAccount}' in namespace '{namespace}': {e}")
+
     def _resolveUpgradePath(self, instanceId: str, explicitTarget: Optional[str] = None, validateCompatibility: bool = True) -> None:
         """Detect the current channel and resolve the upgrade's target channel.
 
@@ -1138,6 +1183,7 @@ class UpgradeApp(BaseApp, upgradeArgBuilderMixin, UpgradeSettingsMixin, OlmAppro
             instanceId=instanceId,
             storageClass=self.pipelineStorageClass,
             accessMode=self.pipelineStorageAccessMode,
+            configureRBAC=(self.getParam("service_account_name") == ""),
         )
         prepareUpgradeSecrets(
             dynClient=self.dynamicClient,

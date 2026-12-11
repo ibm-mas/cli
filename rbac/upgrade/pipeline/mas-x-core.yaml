@@ -1,0 +1,99 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-core
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+rules:
+  # suite_upgrade reads the ibm-mas subscription and patches it to move to the new channel
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - patch
+
+  # suite_upgrade and suite_app_upgrade read the OperatorCondition to determine the installed operator version
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - operatorconditions
+    verbs:
+      - get
+      - list
+
+  # suite_upgrade and suite_config manage Suite and Workspace custom resources
+  - apiGroups:
+      - core.mas.ibm.com
+    resources:
+      - suites
+      - workspaces
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+      - watch
+
+  # suite_config and suite_verify read and apply configuration secrets, configmaps, and superuser credentials
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+      - configmaps
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # suite_config applies and updates core configurations (DRO, Mongo, SLS, Kafka, JDBC, etc.)
+  - apiGroups:
+      - config.mas.ibm.com
+    resources:
+      - jdbccfgs
+      - mongocfgs
+      - kafkacfgs
+      - slscfgs
+      - bascfgs
+      - idpcfgs
+      - smtpcfgs
+      - aicfgs
+      - appcfgs
+      - customizationarchivecfgs
+      - mcpicfgs
+      - objectstoragecfgs
+      - pushnotificationcfgs
+      - scimcfgs
+      - watsonstudiocfgs
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+      - watch
+
+  # suite_verify looks up the admin route to print the login information
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    verbs:
+      - get
+      - list

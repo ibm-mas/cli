@@ -814,6 +814,7 @@ def test_prepare_upgrade_namespace_passes_storage_class_and_secrets():
         instanceId="inst1",
         storageClass="ocs-sc",
         accessMode="ReadWriteMany",
+        configureRBAC=True,
     )
     mock_secrets.assert_called_once_with(
         dynClient=app._dynClient,
@@ -824,6 +825,26 @@ def test_prepare_upgrade_namespace_passes_storage_class_and_secrets():
     )
     assert success is True
     assert detail == "mas-inst1-pipelines"
+
+
+def test_prepare_upgrade_namespace_skips_rbac_with_service_account():
+    """Test _prepareUpgradeNamespace skips RBAC when a service account is supplied.
+
+    GIVEN an UpgradeApp with service_account_name set (minimal RBAC)
+    WHEN _prepareUpgradeNamespace is called
+    THEN preparePipelinesNamespace is called with configureRBAC=False.
+    """
+    app = _make_app(pipelineStorageClass="ocs-sc", pipelineStorageAccessMode="ReadWriteMany")
+    app.params["service_account_name"] = "mas-upgrade-sa"
+
+    with (
+        patch("mas.cli.upgrade.app.createNamespace"),
+        patch("mas.cli.upgrade.app.preparePipelinesNamespace") as mock_prepare,
+        patch("mas.cli.upgrade.app.prepareUpgradeSecrets"),
+    ):
+        app._prepareUpgradeNamespace("mas-inst1-pipelines", "inst1")
+
+    assert mock_prepare.call_args.kwargs["configureRBAC"] is False
 
 
 def test_install_tekton_definitions_updates_definitions():
@@ -1050,6 +1071,7 @@ def test_launch_upgrade_applies_rbac_when_required():
 
     with (
         patch("mas.cli.upgrade.app.installOpenShiftPipelines", return_value=True),
+        patch("mas.cli.upgrade.app.UpgradeApp.getPreinstallRBACRootDir", return_value="/fake/rbac"),
         patch("mas.cli.upgrade.app.getInstalledApps", return_value=["manage"]) as mock_apps,
         patch("mas.cli.upgrade.app.applyPreInstallMASRBAC") as mock_apply,
         patch("mas.cli.upgrade.app.createNamespace"),

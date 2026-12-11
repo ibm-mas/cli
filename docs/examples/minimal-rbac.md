@@ -3,10 +3,9 @@ Minimal RBAC for MAS
 
 Disclaimer
 -------------------------------------------------------------------------------
-Minimal RBAC support is being expanded to cover more MAS CLI operations. This page currently documents minimal RBAC for `mas install`; guidance for update and upgrade will be added as that work is completed:
+Minimal RBAC support is being expanded to cover more MAS CLI operations. This page documents minimal RBAC for `mas install` and `mas upgrade`; guidance for update will be added as that work is completed:
 
 - [#1472 Create minimal RBAC for update](https://github.com/ibm-mas/cli/issues/1472) — in progress
-- [#1473 Create minimal RBAC for upgrade](https://github.com/ibm-mas/cli/issues/1473) — in progress
 
 Introduction
 -------------------------------------------------------------------------------
@@ -103,6 +102,41 @@ docker run -ti --rm -v ~:/mnt/home --pull always quay.io/ibmmas/cli:@@CLI_LATEST
     --contact-email email@uk.ibm.com --contact-firstname David --contact-lastname Parker \
     --accept-license --no-confirm --service-account mas-${MAS_INSTANCE_ID}-install-pipeline
   "
+```
+
+Upgrade
+-------------------------------------------------------------------------------
+The minimal permissions required to run `mas upgrade` are captured in [/rbac/upgrade](https://github.com/ibm-mas/cli/tree/master/rbac/upgrade) under separate **user** and **pipeline** folders.
+
+When applied, two service accounts are created in the `mas-{{mas_instance_id}}-pipelines` namespace:
+
+- `mas-{{mas_instance_id}}-upgrade-user` — use this account to run `mas upgrade`.
+- `mas-{{mas_instance_id}}-upgrade-pipeline` — used by the upgrade pipeline; pass it to `mas upgrade` with `--service-account`.
+
+All **Roles**, **RoleBindings**, **ClusterRoles**, and **ClusterRoleBindings** are prefixed `mas:{{mas_instance_id}}:upgrade-pipeline` or `mas:{{mas_instance_id}}:upgrade-user`.
+
+### Use `mas setup-rbac` for upgrade
+
+Run `mas setup-rbac` with `--action upgrade` as a cluster administrator:
+
+```bash
+oc login --token <cluster-admin-token> --server https://myocp.net
+mas setup-rbac --mas-instance-id {{mas_instance_id}} --action upgrade
+```
+
+When upgrading an existing MAS 9.0.x instance where Manage is not installed, `mas setup-rbac --action upgrade` automatically detects this and applies the additional Manage Foundation RBAC required during the upgrade path.
+
+After RBAC is prepared, log in as the upgrade user service account and run `mas upgrade`:
+
+```bash
+UPGRADE_TOKEN=$(oc -n mas-{{mas_instance_id}}-pipelines get secret mas-{{mas_instance_id}}-upgrade-token -o jsonpath="{.data.token}" | base64 -d)
+oc login --token $UPGRADE_TOKEN --server https://myocp.net
+
+mas upgrade \
+  --mas-instance-id {{mas_instance_id}} \
+  --mas-channel 9.2.x \
+  --accept-license \
+  --service-account mas-{{mas_instance_id}}-upgrade-pipeline
 ```
 
 Tip

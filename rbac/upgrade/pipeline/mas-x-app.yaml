@@ -1,0 +1,176 @@
+---
+# Shared ClusterRole for all MAS Applications
+# This ClusterRole is bound to each application namespace below
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app
+rules:
+  # suite_app_upgrade reads the application subscription and patches it to move to the new channel
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - patch
+
+  # suite_app_upgrade reads the OperatorCondition to determine the installed operator version
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - operatorconditions
+    verbs:
+      - get
+      - list
+
+  # suite_app_upgrade waits for the application CR and its workspaces to be reconciled to the new version
+  - apiGroups:
+      - apps.mas.ibm.com
+    resources:
+      - assistapps
+      - assistworkspaces
+      - facilitiesapps
+      - facilitiesworkspaces
+      - manageapps
+      - manageworkspaces
+      - monitorapps
+      - monitorworkspaces
+      - optimizerapps
+      - optimizerworkspaces
+      - predictapps
+      - predictworkspaces
+      - visualinspectionapps
+      - visualinspectionappworkspaces
+    verbs:
+      - get
+      - list
+  - apiGroups:
+      - iot.ibm.com
+    resources:
+      - iots
+      - iotworkspaces
+    verbs:
+      - get
+      - list
+---
+# Maximo Assist Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-assist
+  namespace: mas-{{ mas_instance_id }}-assist
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+# Maximo Real Estate and Facilities Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-facilities
+  namespace: mas-{{ mas_instance_id }}-facilities
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+# IoT Tool Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-iot
+  namespace: mas-{{ mas_instance_id }}-iot
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+# Maximo Manage Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-manage
+  namespace: mas-{{ mas_instance_id }}-manage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+# Maximo Monitor Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-monitor
+  namespace: mas-{{ mas_instance_id }}-monitor
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+# Maximo Optimizer Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-optimizer
+  namespace: mas-{{ mas_instance_id }}-optimizer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+# Maximo Predict Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-predict
+  namespace: mas-{{ mas_instance_id }}-predict
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+# Maximo Visual Inspection Application
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-visualinspection
+  namespace: mas-{{ mas_instance_id }}-visualinspection
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
