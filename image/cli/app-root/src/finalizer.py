@@ -88,10 +88,7 @@ def getKafkaVersion(namespace):
         except Exception:
             crs = dynClient.resources.get(api_version="kafka.strimzi.io/v1beta2", kind="Kafka")
 
-        try:
-            cr = crs.get(name=f"{instanceId}-kfk", namespace=f"{namespace}")
-        except Exception:
-            cr = crs.get(name=f"mas-{instanceId}-system", namespace=f"{namespace}")
+        cr = crs.get(name=f"mas-{instanceId}-system", namespace=f"{namespace}")
 
         if cr.status and cr.status.kafkaVersion:
             return cr.status.kafkaVersion
