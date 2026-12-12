@@ -1240,7 +1240,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             DetectResult: Message describes the detected Kafka state.  ok=False
                 when the Kafka provider cannot be determined.
         """
-        apiVersion = "kafka.strimzi.io/v1beta2"
+        apiVersion = "kafka.strimzi.io/v1"
         kind = "Kafka"
         paramName = "kafka_namespace"
         mode = "kafka"
