@@ -89,32 +89,14 @@ rules:
       - list
 
   # MAS Applications Custom Resources
+  # Wildcards because the apps define more kinds than the app and workspace CRs, for example
+  # ManageBuild, ManageDeployment, ManageServerBundle, ManageStatusChecker and BuildDataInterpreter
   - apiGroups:
       - apps.mas.ibm.com
-    resources:
-      - assistapps
-      - assistworkspaces
-      - facilitiesapps
-      - facilitiesworkspaces
-      - manageapps
-      - manageworkspaces
-      - monitorapps
-      - monitorworkspaces
-      - optimizerapps
-      - optimizerworkspaces
-      - predictapps
-      - predictworkspaces
-      - visualinspectionapps
-      - visualinspectionappworkspaces
-    verbs:
-      - get
-      - list
-
-  - apiGroups:
       - iot.ibm.com
+      - addons.mas.ibm.com
     resources:
-      - iots
-      - iotworkspaces
+      - "*"
     verbs:
       - get
       - list

@@ -126,6 +126,8 @@ rules:
   - apiGroups:
       - config.mas.ibm.com
       - sbo.core.mas.ibm.com
+      - internal.mas.ibm.com
+      - addons.mas.ibm.com
     resources:
       - "*"
     verbs:

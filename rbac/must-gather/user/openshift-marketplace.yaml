@@ -27,7 +27,56 @@ rules:
       - services
       - configmaps
       - secrets
+      - persistentvolumeclaims
+      - serviceaccounts
       - events
+    verbs:
+      - get
+      - list
+
+  # The standard namespace collection also reads workloads, RBAC, routes and network resources
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+      - replicasets
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+      - rolebindings
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+      - ingresses
     verbs:
       - get
       - list

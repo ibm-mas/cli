@@ -33,6 +33,14 @@ rules:
     verbs:
       - get
       - list
+  # Reconcile logs are read from the operator pods with exec
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - create
+      - get
   - apiGroups:
       - apps
     resources:
