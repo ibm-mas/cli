@@ -130,6 +130,17 @@ class UninstallApp(BaseApp):
                 else:
                     uninstallDRO = self.yesOrNo("Uninstall IBM Data Reporter Operator")
 
+            if not serviceAccountName:
+                self.printH1("Pipeline Service Account")
+                self.printDescription(
+                    [
+                        "By default the uninstall pipeline runs as the 'pipeline' service account created by OpenShift Pipelines.",
+                        f"To run it with minimal RBAC instead, first run 'mas setup-rbac --mas-instance-id {instanceId} --action uninstall' and then use the service account it creates.",
+                    ]
+                )
+                if self.yesOrNo("Use a custom service account for the uninstall pipeline"):
+                    serviceAccountName = self.promptForString("Service account name", default=f"mas-{instanceId}-uninstall-pipeline")
+
         else:
             # Non-interactive mode
             if not verifyMasInstance(self.dynamicClient, instanceId):
