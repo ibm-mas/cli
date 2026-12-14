@@ -300,6 +300,13 @@ S3_ANSWERS = {
 }
 
 
+def catalogWithoutCeph(catalogId):
+    """The catalog data of the installed mas-devops, with the Ceph field removed."""
+    catalog = dict(getCatalog(catalogId))
+    catalog.pop("aiservice_s3_provider_default", None)
+    return catalog
+
+
 def catalogWithCeph(catalogId):
     """The catalog data of the installed mas-devops, with the Ceph field a v9-261105-amd64 catalog has."""
     catalog = dict(getCatalog(catalogId))
@@ -344,10 +351,9 @@ def runInteractive(tmpdir, storageAnswers, ceph):
         current_catalog={"catalogId": CATALOG},
         timeout_seconds=30,
     )
-    if ceph:
-        with mock.patch("mas.cli.aiservice.install.app.getCatalog", side_effect=catalogWithCeph):
-            return run_aiservice_install_test(tmpdir, config)
-    return run_aiservice_install_test(tmpdir, config)
+    side_effect = catalogWithCeph if ceph else catalogWithoutCeph
+    with mock.patch("mas.cli.aiservice.install.app.getCatalog", side_effect=side_effect):
+        return run_aiservice_install_test(tmpdir, config)
 
 
 def test_interactive_minio_on_catalog_without_ceph(tmpdir):

@@ -1880,7 +1880,8 @@ class InstallApp(
 
             self.printH2("Storage Configuration")
 
-            cephSupported = self.devMode or (getattr(self, "chosenCatalog", None) or {}).get("aiservice_s3_provider_default") == "ceph"
+            chosenCatalog = getattr(self, "chosenCatalog", None) or {}
+            cephSupported = chosenCatalog.get("aiservice_s3_provider_default") == "ceph" if chosenCatalog else self.devMode
 
             useExternalS3 = True
 
