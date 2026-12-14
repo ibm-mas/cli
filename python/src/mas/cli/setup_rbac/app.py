@@ -149,8 +149,7 @@ class SetupRBACApp(BaseApp):
             self.printSummary("AI Service Instance ID", aiserviceInstanceId)
         self.printSummary("Pipeline Namespace", pipelineNamespace)
         self.printSummary("User Service Account", userSA)
-        if action != "must-gather":
-            self.printSummary("Pipeline Service Account", pipelineSA)
+        self.printSummary("Pipeline Service Account", pipelineSA)
         self.printSummary("Applications", ",".join(apps) if apps is not None else "all")
         if action == "upgrade":
             self.printSummary("Manage Foundation install", "included" if manageFoundation else "not required")
@@ -174,29 +173,15 @@ class SetupRBACApp(BaseApp):
             h.stop_and_persist(symbol=self.successIcon, text=f"{action.capitalize()} RBAC is ready for {instanceId}")
 
         self.printH1("Next Steps")
-        if action == "must-gather":
-            self.printDescription(
-                [
-                    f"The RBAC resources for {action} have been created. "
-                    f"Use the service account created by this command to run 'mas must-gather' without relying on cluster-admin permissions."
-                ]
-            )
-            self.printHighlight(
-                [
-                    f"1. Log in using the token in secret '{tokenSecret}' (namespace '{pipelineNamespace}') of the '{userSA}' service account",
-                    f"2. Run 'mas must-gather' (e.g. 'mas must-gather --mas-instance-ids {instanceId}')",
-                ]
-            )
-        else:
-            self.printDescription(
-                [
-                    f"The RBAC resources for the {action} pipeline have been created. "
-                    f"Use the service accounts created by this command to run MAS {action} without relying on cluster-admin permissions."
-                ]
-            )
-            self.printHighlight(
-                [
-                    f"1. Log in using the token in secret '{tokenSecret}' (namespace '{pipelineNamespace}') of the '{userSA}' service account",
-                    f"2. Run 'mas {action}' with the '--service-account {pipelineSA}' flag to use the '{pipelineSA}' service account for the {action} pipeline",
-                ]
-            )
+        self.printDescription(
+            [
+                f"The RBAC resources for the {action} pipeline have been created. "
+                f"Use the service accounts created by this command to run MAS {action} without relying on cluster-admin permissions."
+            ]
+        )
+        self.printHighlight(
+            [
+                f"1. Log in using the token in secret '{tokenSecret}' (namespace '{pipelineNamespace}') of the '{userSA}' service account",
+                f"2. Run 'mas {action}' with the '--service-account {pipelineSA}' flag to use the '{pipelineSA}' service account for the {action} pipeline",
+            ]
+        )
