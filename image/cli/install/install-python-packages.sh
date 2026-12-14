@@ -22,7 +22,7 @@ elif [[ "$GITHUB_REF_TYPE" == "branch" ]]; then
     if [[ "${RESPONSE}" == "200" ]]; then
         echo "Installing development build of python-devops from GitHub branch ${PYTHON_BRANCH_NAME}"
     else
-        echo "Branch ${PYTHON_BRANCH_NAME} not found, defaulting to stable"
+        echo "Branch ${PYTHON_BRANCH_NAME} not found (${RESPONSE}), defaulting to stable"
         PYTHON_BRANCH_NAME=stable
     fi
 

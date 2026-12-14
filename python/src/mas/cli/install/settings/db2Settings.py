@@ -332,6 +332,13 @@ class Db2SettingsMixin:
             else:
                 self.setParam("db2_namespace", "db2u")
 
+    def setDB2DefaultKind(self) -> None:
+        # Default the Db2 Custom Resource kind to Db2uCluster, unless the user has
+        # already selected a kind via --db2u-kind, so an explicit choice is not
+        # overridden (https://github.com/ibm-mas/cli/issues/2650)
+        if self.getParam("db2u_kind") == "":
+            self.setParam("db2u_kind", "db2ucluster")
+
     def setDB2DefaultChannel(self) -> None:
         # Set the default db2-Channel
         if hasattr(self, "catalogDb2Channel"):
