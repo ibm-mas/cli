@@ -1,5 +1,7 @@
 
 resources:
+  # Namespaces
+  - namespaces.yaml
   # Uninstall User
   - user/clusterrole.yaml
   - user/mas-x-core.yaml
