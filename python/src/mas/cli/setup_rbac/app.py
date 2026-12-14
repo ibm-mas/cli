@@ -163,6 +163,7 @@ class SetupRBACApp(BaseApp):
                 instanceId=instanceId,
                 installRBACDir=bundleDir,
                 apps=apps,
+                skipMissingNamespaces=(action == "uninstall"),
             )
             self._applySupplementalRBAC(
                 action=action,
