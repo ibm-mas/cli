@@ -11,7 +11,7 @@ import logging
 from typing import List, Dict, Any
 from halo import Halo
 from prompt_toolkit import print_formatted_text, HTML
-from openshift.dynamic.exceptions import NotFoundError
+from kubernetes.dynamic.exceptions import NotFoundError
 
 from ..cli import BaseApp
 from .argParser import db2MigrationArgParser
