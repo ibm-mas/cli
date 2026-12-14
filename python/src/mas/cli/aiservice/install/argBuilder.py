@@ -58,9 +58,6 @@ def _dedicatedSls(app) -> bool:
 _cis = _eq("dns_provider", "cis")
 _cisEnhanced = lambda app: _cis(app) and _isTrue("cis_enhanced_security")(app)  # noqa: E731
 
-# Minio credentials are only valid as a pair; without them an external S3-compatible store is used
-_minio = lambda app: app.getParam("minio_root_user") != "" and app.getParam("minio_root_password") != ""  # noqa: E731
-
 
 # ---------------------------------------------------------------------------
 # Command specification
@@ -143,16 +140,21 @@ AISERVICE_INSTALL_COMMAND_ARGS = [
     CommandArg(dest="enable_ipv6", const=True, when=_isTrue("enable_ipv6")),
     # Object Storage
     # -----------------------------------------------------------------------------
-    CommandArg(dest="install_minio_aiservice", const=True, when=_minio),
-    CommandArg(dest="minio_root_user", env_var="MINIO_ROOT_USER", when=_minio),
-    CommandArg(dest="minio_root_password", env_var="MINIO_ROOT_PASSWORD", when=_minio),
-    CommandArg(dest="aiservice_s3_accesskey", env_var="AISERVICE_S3_ACCESSKEY", when=lambda app: not _minio(app)),
-    CommandArg(dest="aiservice_s3_secretkey", env_var="AISERVICE_S3_SECRETKEY", when=lambda app: not _minio(app)),
-    CommandArg(dest="aiservice_s3_host", when=lambda app: not _minio(app)),
-    CommandArg(dest="aiservice_s3_port", when=lambda app: not _minio(app)),
-    CommandArg(dest="aiservice_s3_ssl", when=lambda app: not _minio(app)),
-    CommandArg(dest="aiservice_s3_region", when=lambda app: not _minio(app)),
-    CommandArg(dest="aiservice_s3_bucket_prefix", when=lambda app: not _minio(app)),
+    CommandArg(dest="install_ceph", const=True, when=_isTrue("install_ceph")),
+    CommandArg(dest="install_minio_aiservice", const=True, when=_ne("minio_root_user", "")),
+    CommandArg(dest="minio_root_user", env_var="MINIO_ROOT_USER", when=_ne("minio_root_user", "")),
+    CommandArg(dest="minio_root_password", env_var="MINIO_ROOT_PASSWORD", when=_ne("minio_root_password", "")),
+    CommandArg(
+        dest="aiservice_s3_accesskey", env_var="AISERVICE_S3_ACCESSKEY", when=lambda app: _ne("install_ceph", "true")(app) and _eq("minio_root_user", "")(app)
+    ),
+    CommandArg(
+        dest="aiservice_s3_secretkey", env_var="AISERVICE_S3_SECRETKEY", when=lambda app: _ne("install_ceph", "true")(app) and _eq("minio_root_user", "")(app)
+    ),
+    CommandArg(dest="aiservice_s3_host", when=lambda app: _ne("install_ceph", "true")(app) and _eq("minio_root_user", "")(app)),
+    CommandArg(dest="aiservice_s3_port", when=lambda app: _ne("install_ceph", "true")(app) and _eq("minio_root_user", "")(app)),
+    CommandArg(dest="aiservice_s3_ssl", when=lambda app: _ne("install_ceph", "true")(app) and _eq("minio_root_user", "")(app)),
+    CommandArg(dest="aiservice_s3_region", when=lambda app: _ne("install_ceph", "true")(app) and _eq("minio_root_user", "")(app)),
+    CommandArg(dest="aiservice_s3_bucket_prefix", when=lambda app: _ne("install_ceph", "true")(app) and _eq("minio_root_user", "")(app)),
     CommandArg(dest="aiservice_s3_tenants_bucket"),
     CommandArg(dest="aiservice_s3_templates_bucket"),
     # Model Deployment

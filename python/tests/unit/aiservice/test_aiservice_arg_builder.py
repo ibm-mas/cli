@@ -255,6 +255,21 @@ def test_round_trip_minio_vs_s3():
     assert "AISERVICE_S3_ACCESSKEY" not in referenced
 
 
+def test_round_trip_ceph():
+    """GIVEN install_ceph=true is set
+    WHEN the generated command is parsed
+    THEN --install-ceph is emitted and neither the minio nor the external S3 flags are emitted
+    """
+    app = make_app(params={"install_ceph": "true"})
+    script = app.buildCommand()
+    args, exports, referenced, _ = parse_generated_command(script)
+
+    assert args.install_ceph == "true"
+    assert args.install_minio_aiservice is None
+    assert args.aiservice_s3_accesskey is None
+    assert "AISERVICE_S3_ACCESSKEY" not in referenced
+
+
 def test_round_trip_external_s3():
     """GIVEN an external S3-compatible object store without minio
     WHEN the generated command is parsed

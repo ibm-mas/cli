@@ -13,7 +13,8 @@
 Unit tests for UpdateApp.
 
 Covers the dev-mode catalog fallback, the Cloud Pak for Data version checks
-inside detectCP4D, and the launchUpdate stage helper methods.
+inside detectCP4D, the MinIO → Ceph catalog gate, and the launchUpdate stage
+helper methods.
 """
 
 from types import SimpleNamespace
@@ -242,6 +243,129 @@ class TestDetectCP4DVersionCheck:
         # Confirm the update params were set
         app.setParam.assert_any_call("cpd_product_version", "5.4.0")
         app.setParam.assert_any_call("cp4d_update", "true")
+
+
+# MinIO → Ceph catalog gate
+# ---------------------------------------------------------------------------
+
+
+class TestDetectMinioToCephCatalogGate:
+    """detectMinioToCeph() is gated by catalog field aiservice_s3_provider_default.
+
+    - v9-261007-amd64 onwards: field present, value "ceph"  → runs and returns DetectResult
+    - All older catalogs: field absent or non-ceph           → skips, returns DetectResult(ok=True)
+    - Ceph-era catalogs: the migration is mandatory, instances on MinIO are always scheduled (CLI and TUI).
+    """
+
+    def _make_minio_app(self, s3_provider: str | None, catalog_version: str, tui: bool = False) -> UpdateApp:
+        app = _make_app()
+        app.args = _make_args(mas_catalog_version=catalog_version)
+        app.noConfirm = True
+        app.tuiMode = tui
+        catalog: dict = {}
+        if s3_provider is not None:
+            catalog["aiservice_s3_provider_default"] = s3_provider
+        app.chosenCatalog = catalog
+
+        def _get_param(key):
+            return app.params.get(key, catalog_version if key == "mas_catalog_version" else "")
+
+        def _set_param(key, value):
+            app.params[key] = value
+
+        app.getParam = MagicMock(side_effect=_get_param)
+        app.setParam = MagicMock(side_effect=_set_param)
+        app.yesOrNo = MagicMock(return_value=False)
+        app.printDescription = MagicMock()
+        return app
+
+    @patch("mas.cli.update.app.listAiServiceInstances")
+    def test_pre_ceph_catalog_skips_minio_check(self, mock_list):
+        """Pre-ceph catalog (aiservice_s3_provider_default: minio) must skip the check.
+
+        GIVEN v9-260924-amd64 is the target catalog (aiservice_s3_provider_default=minio)
+        WHEN detectMinioToCeph runs
+        THEN listAiServiceInstances is never called — gate exits early with ok=True.
+        """
+        app = self._make_minio_app(s3_provider="minio", catalog_version="v9-260924-amd64")
+
+        result = app.detectMinioToCeph()
+
+        mock_list.assert_not_called()
+        assert result.ok is True
+
+    @patch("mas.cli.update.app.listAiServiceInstances")
+    def test_ceph_era_catalog_no_minio_instances(self, mock_list):
+        """First ceph-era catalog with no MinIO instances returns ok=True immediately.
+
+        GIVEN v9-261007-amd64 is the target catalog (aiservice_s3_provider_default=ceph)
+        AND no instances are using MinIO
+        WHEN detectMinioToCeph runs
+        THEN listAiServiceInstances is called and ok=True is returned.
+        """
+        app = self._make_minio_app(s3_provider="ceph", catalog_version="v9-261007-amd64")
+        mock_list.return_value = []
+
+        result = app.detectMinioToCeph()
+
+        mock_list.assert_called_once()
+        assert result.ok is True
+        assert "No AI Service" in result.message
+
+    @patch("mas.cli.update.app.listAiServiceInstances")
+    def test_catalog_missing_field_skips_minio_check(self, mock_list):
+        """A catalog without the field (pre-ceph or unknown) must skip the check.
+
+        GIVEN a catalog omits aiservice_s3_provider_default entirely
+        WHEN detectMinioToCeph runs
+        THEN listAiServiceInstances is never called — gate exits early with ok=True.
+        """
+        app = self._make_minio_app(s3_provider=None, catalog_version="v9-260924-amd64")
+
+        result = app.detectMinioToCeph()
+
+        mock_list.assert_not_called()
+        assert result.ok is True
+
+    @patch("mas.cli.update.app.listAiServiceInstances")
+    def test_minio_instances_are_scheduled_without_prompt(self, mock_list):
+        """Instances on MinIO are always scheduled for migration and never prompted for.
+
+        GIVEN a ceph-era catalog and one instance on MinIO and one on Ceph
+        WHEN detectMinioToCeph runs (CLI mode)
+        THEN only the MinIO instance is scheduled and no prompt is shown (the warning is printed by the review step).
+        """
+        app = self._make_minio_app(s3_provider="ceph", catalog_version="v9-261105-amd64")
+        app.noConfirm = False
+        mock_list.return_value = [
+            {"metadata": {"name": "ais"}, "spec": {"settings": {"s3": {"url": "http://minio-service.minio.svc/bucket"}}}},
+            {"metadata": {"name": "other"}, "spec": {"settings": {"s3": {"url": "https://s3.openshift-storage.svc:443"}}}},
+        ]
+
+        result = app.detectMinioToCeph()
+
+        assert result.ok is True
+        assert "Warning" in result.message
+        assert app.params["aiservice_s3_migration_instance_ids"] == "ais"
+        app.printDescription.assert_not_called()
+        app.yesOrNo.assert_not_called()
+
+    @patch("mas.cli.update.app.listAiServiceInstances")
+    def test_tui_path_schedules_without_warning_prompt(self, mock_list):
+        """TUI path schedules the migration directly, there is no confirm checkbox.
+
+        GIVEN TUI mode, a ceph-era catalog and one MinIO instance
+        WHEN detectMinioToCeph runs
+        THEN the param is set and nothing is printed to the console.
+        """
+        app = self._make_minio_app(s3_provider="ceph", catalog_version="v9-261105-amd64", tui=True)
+        mock_list.return_value = [{"metadata": {"name": "ais"}, "spec": {"settings": {"s3": {"url": "http://minio-service.minio.svc/bucket"}}}}]
+
+        result = app.detectMinioToCeph()
+
+        assert result.ok is True
+        assert app.params["aiservice_s3_migration_instance_ids"] == "ais"
+        app.printDescription.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

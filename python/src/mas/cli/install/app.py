@@ -1878,23 +1878,36 @@ class InstallApp(
         if self.installAIService:
             self.printH1("AI Service Settings")
 
-            # Ask about MinIO installation FIRST (moved from aiServiceDependencies)
             self.printH2("Storage Configuration")
-            self.printDescription(
-                [
-                    "AI Service requires object storage for pipelines, tenants, and templates. You can either install MinIO in-cluster or connect to external storage."
-                ]
-            )
 
-            if self.yesOrNo("Install Minio"):
-                # Only ask for MinIO credentials
-                self.promptForString("minio root username", "minio_root_user")
-                self.promptForString("minio root password", "minio_root_password", isPassword=True)
+            chosenCatalog = getattr(self, "chosenCatalog", None) or {}
+            cephSupported = chosenCatalog.get("aiservice_s3_provider_default") == "ceph" if chosenCatalog else self.devMode
 
-                # Auto-set MinIO storage defaults (same as non-interactive mode)
-                self._setMinioStorageDefaults()
+            useExternalS3 = True
+
+            if cephSupported:
+                self.printDescription(
+                    [
+                        "AI Service requires object storage for pipelines, tenants, and templates. You can either use Ceph (OpenShift Data Foundation) in-cluster or connect to external storage.",
+                        "If OpenShift Data Foundation is not already installed it will be installed, which requires a spare raw disk on each of 3 worker nodes.",
+                    ]
+                )
+                if self.yesOrNo("Install Ceph (ODF)"):
+                    self._setCephStorageDefaults()
+                    useExternalS3 = False
             else:
-                # Ask for external storage configuration
+                self.printDescription(
+                    [
+                        "AI Service requires object storage for pipelines, tenants, and templates. You can either install MinIO in-cluster or connect to external storage."
+                    ]
+                )
+                if self.yesOrNo("Install Minio"):
+                    self.promptForString("minio root username", "minio_root_user")
+                    self.promptForString("minio root password", "minio_root_password", isPassword=True)
+                    self._setMinioStorageDefaults()
+                    useExternalS3 = False
+
+            if useExternalS3:
                 self.printDescription(["Configure your external object storage (S3-compatible) connection details:"])
                 self.promptForString("Storage access key", "aiservice_s3_accesskey", isPassword=True)
                 self.promptForString("Storage secret key", "aiservice_s3_secretkey", isPassword=True)
@@ -2037,6 +2050,20 @@ class InstallApp(
                     mustExist=True,
                     envVar="AISERVICE_TENANT_SCHEDULING_CONFIG_FILE",
                 )
+
+    @logMethodCall
+    def _setCephStorageDefaults(self) -> None:
+        """
+        Set Ceph (ODF) storage defaults when Ceph is used as the AI Service S3 provider.
+        This mirrors the logic from non-interactive mode.  The S3 host, port, credentials
+        and CA certificate are auto-detected by the aiservice role from the ObjectBucketClaims.
+        """
+        self.setParam("install_ceph", "true")
+        self.setParam("aiservice_s3_bucket_prefix", "s3-")
+
+        # Set default bucket names
+        self.setParam("aiservice_s3_tenants_bucket", "km-tenants")
+        self.setParam("aiservice_s3_templates_bucket", "km-templates")
 
     @logMethodCall
     def _setMinioStorageDefaults(self) -> None:
@@ -2547,6 +2574,26 @@ class InstallApp(
             elif key == "enable_ipv6":
                 self.setParam("enable_ipv6", "true")
 
+            elif key == "install_ceph":
+                if vars(self.args).get("aiservice_instance_id"):
+                    incompatibleWithCephInstall = [
+                        "aiservice_s3_accesskey",
+                        "aiservice_s3_secretkey",
+                        "aiservice_s3_host",
+                        "aiservice_s3_port",
+                        "aiservice_s3_ssl",
+                        "aiservice_s3_bucket_prefix",
+                        "aiservice_s3_region",
+                    ]
+                    if value == "true":
+                        # If user is using Ceph in-cluster then the aiservice role auto-detects how to connect to it
+                        for uKey in incompatibleWithCephInstall:
+                            if vars(self.args)[uKey] is not None:
+                                self.fatalError(f"Unsupported parameter for --install-ceph: {uKey}")
+                        self._setCephStorageDefaults()
+                    elif value is not None:
+                        self.fatalError(f"Unsupported value for --install-ceph: {value}")
+
             elif key == "install_minio_aiservice":
                 if vars(self.args).get("aiservice_instance_id"):
                     incompatibleWithMinioInstall = [
@@ -2558,7 +2605,7 @@ class InstallApp(
                         "aiservice_s3_bucket_prefix",
                         "aiservice_s3_region",
                     ]
-                    if value is None:
+                    if value is None and vars(self.args).get("install_ceph") != "true":
                         for uKey in incompatibleWithMinioInstall:
                             if vars(self.args)[uKey] is None:
                                 self.fatalError(f"Parameter is required when --install-minio is not set: {uKey}")
@@ -2588,6 +2635,8 @@ class InstallApp(
                         self.setParam("aiservice_s3_ssl", "false")
                         self.setParam("aiservice_s3_region", "none")
                         self.setParam("aiservice_s3_bucket_prefix", "s3-")
+                    elif value is None:
+                        pass  # install_ceph is set; minio validation already skipped above
                     else:
                         self.fatalError(f"Unsupported value for --install-minio: {value}")
 
