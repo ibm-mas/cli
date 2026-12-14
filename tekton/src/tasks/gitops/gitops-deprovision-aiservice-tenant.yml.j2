@@ -29,7 +29,7 @@ spec:
       type: string
     - name: delete_secrets
       type: string
-      default: "true"
+      default: "false"
 
   stepTemplate:
     env:
@@ -80,7 +80,7 @@ spec:
         --github-org "$GITHUB_ORG" \
         --github-repo "$GITHUB_REPO" \
         --git-branch "$GIT_BRANCH" \
-        --delete-secrets "${DELETE_SECRETS:-true}"
+        --delete-secrets "${DELETE_SECRETS:-false}"
 
         exit $?
       command:
