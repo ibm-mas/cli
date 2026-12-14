@@ -1,0 +1,29 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-user:openshift-operators
+  namespace: openshift-operators
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:upgrade-user:openshift-operators
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-user:openshift-operators
+  namespace: openshift-operators
+rules:
+  # MAS upgrade will create the subscription for OpenShift Pipelines Operator if it is not already installed
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - create

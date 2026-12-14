@@ -61,9 +61,7 @@ def test_non_interactive_nothing_on_minio(tmpdir):
 def test_interactive_migrates_without_prompt(tmpdir):
     """The migration is mandatory, there is no MinIO to Ceph prompt to answer"""
     handlers = {
-        ".*Proceed with this cluster.*": lambda msg: "y",
-        ".*Select catalog version.*": lambda msg: "1",
         ".*Proceed with these settings.*": lambda msg: "y",
     }
-    selected = runUpdate(tmpdir, [aiservice("onminio", MINIO_URL)], [], handlers)
+    selected = runUpdate(tmpdir, [aiservice("onminio", MINIO_URL)], ["--catalog", "v9-261105-amd64"], handlers)
     assert selected == "onminio"
