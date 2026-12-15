@@ -56,10 +56,13 @@ function install_buildx() {
   chmod a+x ~/.docker/cli-plugins/docker-buildx
 
   sudo apt-get update
-  sudo apt-get install -y qemu-user-static
-  qemu-aarch64-static --version
-  sudo apt-get install -y binfmt-support
-  update-binfmts --version
+  for i in 1 2 3 4 5; do sudo apt-get update && sudo apt-get install -y qemu-user-binfmt binfmt-support && break || sleep 30; done
+  if command -v qemu-aarch64-static &> /dev/null; then
+    qemu-aarch64-static --version
+  fi
+  if command -v update-binfmts &> /dev/null; then
+    update-binfmts --version
+  fi
 
   docker version || exit 1
   docker buildx version || exit 1

@@ -19,6 +19,22 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# McpiCfg resource applied by the suite-config task (Jinja2 variables are resolved by kubernetes.core.k8s template)
+MCPI_CONFIG_FILENAME = "mcpi-system.yaml"
+MCPI_CONFIG_TEMPLATE = """---
+apiVersion: config.mas.ibm.com/v1
+kind: McpiCfg
+metadata:
+  name: "{{ mas_instance_id }}-mcpi-system"
+  namespace: "mas-{{ mas_instance_id }}-core"
+  labels:
+    mas.ibm.com/configScope: system
+    mas.ibm.com/instanceId: "{{ mas_instance_id }}"
+spec:
+  displayName: "Maximo Cluster Performance Insights"
+  config:
+    enabled: true
+"""
 
 if TYPE_CHECKING:
     from prompt_toolkit.completion import WordCompleter
@@ -29,6 +45,7 @@ class AdditionalConfigsMixin:
     if TYPE_CHECKING:
         # Attributes from BaseApp and other mixins
         params: Dict[str, str]
+        installMcpi: bool
         _interactiveMode: bool
         localConfigDir: str | None
         noConfirm: bool
@@ -98,11 +115,10 @@ class AdditionalConfigsMixin:
         # If we've set up a local config directory then provide details about what's included in it
         # and generate the secret that will be used in the pipeline
         if self.localConfigDir is not None:
-            # Get list of files in localConfigDir
-            configFilesPath = rf"{self.localConfigDir}/*.yaml"
-            configFiles = glob(configFilesPath)
+            # Get list of files in localConfigDir (both .yaml and .yml are accepted)
+            configFiles = glob(f"{self.localConfigDir}/*.yaml") + glob(f"{self.localConfigDir}/*.yml")
             if len(configFiles) == 0:
-                self.fatalError(f"No configuration files (*.yaml) were found in {self.localConfigDir}")
+                self.fatalError(f"No configuration files (*.yaml, *.yml) were found in {self.localConfigDir}")
 
             print_formatted_text("The following additional configurations will be applied:")
             for cf in configFiles:
@@ -116,8 +132,19 @@ class AdditionalConfigsMixin:
             # Generate the secret and apply it to the cluster
             secret = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "metadata": {"name": "pipeline-additional-configs"}}
             additionalConfigsSecret = self.addFilesToSecret(secret, self.localConfigDir, "yaml")
+            additionalConfigsSecret = self.addFilesToSecret(additionalConfigsSecret, self.localConfigDir, "yml")
             logger.debug(additionalConfigsSecret)
             self.additionalConfigsSecret = additionalConfigsSecret
+
+        # MCPI is enabled by an McpiCfg resource applied by the suite-config task, so inject it into the secret
+        if self.installMcpi:
+            if self.additionalConfigsSecret is None:
+                self.additionalConfigsSecret = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "metadata": {"name": "pipeline-additional-configs"}}
+            secretData = self.additionalConfigsSecret.setdefault("data", {})
+            # A user supplied file with the same name takes precedence
+            if MCPI_CONFIG_FILENAME not in secretData:
+                secretData[MCPI_CONFIG_FILENAME] = b64encode(MCPI_CONFIG_TEMPLATE.encode("ascii")).decode("ascii")
+                print_formatted_text(f"Maximo Cluster Performance Insights (MCPI) configuration will be applied: {MCPI_CONFIG_FILENAME}")
 
     def podTemplates(self) -> None:
         if self.isInteractiveMode and self.showAdvancedOptions:

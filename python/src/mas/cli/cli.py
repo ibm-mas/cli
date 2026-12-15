@@ -31,12 +31,18 @@ from prompt_toolkit import prompt, print_formatted_text, HTML
 
 from mas.devops.mas import isAirgapInstall
 from mas.devops.ocp import connect, isSNO, getNodes
-from mas.devops.utils import validateIBMEntitlementKey
-
+from mas.devops.utils import validateIBMEntitlementKey, EntitlementKeySSLError
+from requests.exceptions import RequestException as RequestsException
 from .displayMixins import PrintMixin, PromptMixin
+from .rbac_utils import getPreinstallRBACRootDir
 
 # Configure the logger
 logger = logging.getLogger(__name__)
+
+# Location of the RBAC bundles in the container image
+CONTAINER_RBAC_BASE_DIR = "/opt/app-root/src/rbac"
+CONTAINER_INSTALL_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/install"
+CONTAINER_UPGRADE_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/upgrade"
 
 # Disable warnings when users are connecting to OCP clusters with self-signed certificates
 urllib3.disable_warnings()
@@ -133,10 +139,8 @@ class BaseApp(PrintMixin, PromptMixin):
         self.localConfigDir: str | None = None
         self.cliRootDir: str = path.join(path.abspath(path.dirname(__file__)), "..", "..", "..", "..")
         self.templatesDir: str = path.join(path.abspath(path.dirname(__file__)), "templates")
-        self.installRBACDir: str = path.join(self.cliRootDir, "rbac", "install")
-        if not path.isfile(path.join(self.installRBACDir, "kustomization.yaml")):
-            logger.error(f"Could not find install RBAC bundle at {self.installRBACDir}, this is required for the setup-rbac command")
-            self.installRBACDir = "/opt/app-root/src/rbac/install"
+        self.installRBACDir: str = self._findInstallRBACDir()
+        self.upgradeRBACDir: str = self._findUpgradeRBACDir()
         self.tektonDefsWithoutDigestPath: str = path.join(self.templatesDir, "ibm-mas-tekton.yaml")
         self.tektonDefsWithDigestPath: str = path.join(self.templatesDir, "ibm-mas-tekton-with-digest.yaml")
 
@@ -161,6 +165,15 @@ class BaseApp(PrintMixin, PromptMixin):
         self.architecture: str | None = None
 
         self.compatibilityMatrix: Dict[str, Dict[str, List[str]]] = {
+            "9.3.x-feature": {
+                "manage": ["9.2.x", "9.3.x-feature"],
+                "optimizer": ["9.2.x", "9.3.x-feature"],
+                "visualinspection": ["9.2.x", "9.3.x-feature"],
+                "iot": ["9.2.x", "9.3.x-feature"],
+                "monitor": ["9.2.x", "9.3.x-feature"],
+                "predict": ["9.2.x", "9.3.x-feature"],
+                "facilities": ["9.2.x", "9.3.x-feature"],
+            },
             "9.2.x": {
                 "manage": ["9.2.x", "9.2.x-feature", "9.1.x"],
                 "optimizer": ["9.2.x", "9.2.x-feature", "9.1.x"],
@@ -240,9 +253,11 @@ class BaseApp(PrintMixin, PromptMixin):
             "aibroker-9.2.x-feature": " - <u>https://ibm.biz/MAS91-License</u>",
             "9.2.x-feature": " - <u>https://ibm.biz/MAS91-License</u>\n - <u>https://ibm.biz/MAXIT91-License</u>\n - <u>https://ibm.biz/MAXESRI91-License</u>\n\nBe aware, this channel subscription is supported for non-production use only.   \nIt allows early access to new features for evaluation in non-production environments.   \nThis subscription is offered alongside and in parallel with our normal maintained streams.   \nWhen using this subscription, IBM Support will only accept cases for the latest available bundle deployed in a non-production environment.   \nSeverity must be either 3 or 4 and cases cannot be escalated.   \nPlease refer to IBM documentation for more details.\n",
             "9.2.x": " - <u>https://ibm.biz/MAS92-License</u>\n - <u>https://ibm.biz/MAXIT92-License</u>\n - <u>https://ibm.biz/MAXESRI92-License</u>",
+            "9.3.x-feature": " - <u>https://ibm.biz/MAS92-License</u>\n - <u>https://ibm.biz/MAXIT92-License</u>\n - <u>https://ibm.biz/MAXESRI92-License</u>\n\nBe aware, this channel subscription is supported for non-production use only.   \nIt allows early access to new features for evaluation in non-production environments.   \nThis subscription is offered alongside and in parallel with our normal maintained streams.   \nWhen using this subscription, IBM Support will only accept cases for the latest available bundle deployed in a non-production environment.   \nSeverity must be either 3 or 4 and cases cannot be escalated.   \nPlease refer to IBM documentation for more details.\n",
         }
 
         self.upgrade_path: Dict[str, str] = {
+            "9.2.x": "9.3.x-feature",
             "9.2.x-feature": "9.2.x",
             "9.1.x": "9.2.x",
             "9.1.x-feature": "9.1.x",
@@ -259,6 +274,62 @@ class BaseApp(PrintMixin, PromptMixin):
         self._dynClient: DynamicClient | None = None
         self._apiClient: ApiClient | None = None
 
+        # True when running under the Textual TUI (set by serveTuiMode).
+        # fatalError() raises RuntimeError instead of exiting the process so
+        # TUI worker threads can display the error inline.
+        self.tuiMode: bool = False
+
+    def _findRBACDir(self, action: str) -> str:
+        """Locate the RBAC bundle for the given MAS action, checking the source tree layout then the container image layout.
+
+        A warning is logged when the bundle cannot be found.
+
+        Args:
+            action (str): The MAS action name (e.g. install, upgrade, update, etc.)
+
+        Returns:
+            str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
+        """
+        containerDirMap = {
+            "install": CONTAINER_INSTALL_RBAC_DIR,
+            "upgrade": CONTAINER_UPGRADE_RBAC_DIR,
+        }
+        containerDir = containerDirMap.get(action, path.join(CONTAINER_RBAC_BASE_DIR, action))
+        candidates = [path.join(self.cliRootDir, "rbac", action), containerDir]
+        for candidate in candidates:
+            if path.isfile(path.join(candidate, "kustomization.yaml")):
+                logger.debug(f"Using {action} RBAC bundle at {candidate}")
+                return candidate
+        logger.warning(f"Could not find {action} RBAC bundle in any of {candidates}, this is required for the setup-rbac command")
+        return containerDir
+
+    def _findInstallRBACDir(self) -> str:
+        """Locate the install RBAC bundle, checking the source tree layout then the container image layout.
+
+        A warning is logged when the bundle cannot be found.
+
+        Returns:
+            str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
+        """
+        return self._findRBACDir("install")
+
+    def _findUpgradeRBACDir(self) -> str:
+        """Locate the upgrade RBAC bundle, checking the source tree layout then the container image layout.
+
+        A warning is logged when the bundle cannot be found.
+
+        Returns:
+            str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
+        """
+        return self._findRBACDir("upgrade")
+
+    def printBanner(self) -> None:
+        """Print the CLI startup banner and verify kubectl is available.
+
+        Called by __main__.py before dispatching to a command.  Separated
+        from __init__ so that constructing a BaseApp subclass (e.g. in the
+        TUI or in tests) does not produce output or perform filesystem checks.
+        """
         self.printTitle(f"\nIBM Maximo Application Suite Admin CLI v{self.version}")
         print_formatted_text(
             HTML("Powered by <Orange><u>https://github.com/ibm-mas/ansible-devops/</u></Orange> and <Orange><u>https://tekton.dev/</u></Orange>\n")
@@ -366,13 +437,34 @@ class BaseApp(PrintMixin, PromptMixin):
             return []
 
     @logMethodCall
+    def getPreinstallRBACRootDir(self) -> str:
+        """Locate the pre-install RBAC manifests, exiting with a fatal error if they cannot be found.
+
+        Returns:
+            str: The RBAC root directory to pass as rbacRootDir
+        """
+        try:
+            return getPreinstallRBACRootDir()
+        except FileNotFoundError as e:
+            self.fatalError(str(e))
+
+    @logMethodCall
     def fatalError(self, message: str, exception: Exception | None = None) -> NoReturn:
         if exception is not None:
             logger.error(message)
             logger.exception(exception, stack_info=True)
-            print_formatted_text(HTML(f"<Red>Fatal Exception: {message.replace(' & ', ' &amp; ')}: {exception}</Red>\n"))
         else:
             logger.error(message)
+
+        if self.tuiMode:
+            # Running under the Textual TUI: raise instead of exiting the
+            # process so the worker thread's caller (a step screen) can catch
+            # the error and display it inline.
+            raise RuntimeError(f"{message}: {exception}" if exception is not None else message)
+
+        if exception is not None:
+            print_formatted_text(HTML(f"<Red>Fatal Exception: {message.replace(' & ', ' &amp; ')}: {exception}</Red>\n"))
+        else:
             print_formatted_text(HTML(f"<Red>Fatal Error: {message.replace(' & ', ' &amp; ')}</Red>\n"))
         exit(1)
 
@@ -532,6 +624,64 @@ class BaseApp(PrintMixin, PromptMixin):
         if self.architecture not in ["amd64", "s390x", "ppc64le"]:
             self.fatalError(f"Unsupported worker node architecture: {self.architecture}")
 
+    def getActiveConsoleURL(self) -> str | None:
+        """Return the console URL of the currently active OCP connection, or None.
+
+        Attempts to resolve the OpenShift console Route.  Returns ``None``
+        when no dynamic client is loaded or the Route lookup fails.  Safe to
+        call at any time with no side-effects.
+
+        Returns:
+            str | None: Console URL string (e.g. "https://console.example.com")
+                or None if not connected.
+        """
+        self.reloadDynamicClient()
+        if self._dynClient is None:
+            return None
+        try:
+            routesAPI = self._dynClient.resources.get(api_version="route.openshift.io/v1", kind="Route")
+            consoleRoute = routesAPI.get(name="console", namespace="openshift-console")
+            return f"https://{consoleRoute.spec.host}"
+        except Exception:
+            return None
+
+    def _connectFromParams(self) -> None:
+        """Connect to an OCP cluster using params, or reuse an existing connection.
+
+        Reads ``server_url``, ``login_token``, and ``skip_tls_verify`` from
+        ``self.params``.  When connection params are present, calls
+        :func:`mas.devops.ocp.connect`, reloads the dynamic client, and then
+        resolves the target node architecture.  When no params are provided and
+        ``self._dynClient`` is already loaded, only
+        :meth:`lookupTargetArchitecture` is called (kubeconfig-based connection).
+
+        This method is safe to run in a worker thread — it makes no
+        ``prompt_toolkit`` calls.
+
+        Raises:
+            Exception: Any exception raised by :func:`mas.devops.ocp.connect`
+                or :meth:`reloadDynamicClient` is propagated to the caller so
+                the TUI can display it as an error.
+        """
+        serverUrl = self.getParam("server_url")
+        loginToken = self.getParam("login_token")
+        skipTls = self.getParam("skip_tls_verify").lower() in ("true", "1", "yes")
+
+        if not serverUrl and self._dynClient is not None:
+            # Already connected via kubeconfig; just resolve architecture.
+            self.lookupTargetArchitecture()
+            return
+
+        if serverUrl:
+            connect(serverUrl, loginToken, skipTls)
+            self.reloadDynamicClient()
+            if self._dynClient is None:
+                raise RuntimeError(
+                    "Unable to connect to the OpenShift cluster. " "Check the server URL, login token, and TLS settings. " "See mas.log for details."
+                )
+
+        self.lookupTargetArchitecture()
+
     @logMethodCall
     def initializeApprovalConfigMap(self, namespace: str, id: str, enabled: bool, maxRetries: int = 100, delay: int = 300, ignoreFailure: bool = True) -> None:
         """
@@ -575,20 +725,126 @@ class BaseApp(PrintMixin, PromptMixin):
             timeout: Timeout in seconds for validation. Defaults to 30.
 
         Returns:
-            bool: True if valid, False if invalid
+            bool: True if the key is valid, False if cp.icr.io confirmed the key is invalid
+
+        Raises:
+            EntitlementKeySSLError: If an SSL error prevented validation (key may still be valid)
+            requests.exceptions.RequestException: If any other error prevented validation
+                (key may still be valid)
+        """
+        logger.info(f"Validating IBM entitlement key against repository: {repository}")
+        try:
+            isValid = validateIBMEntitlementKey(entitlementKey, repository, timeout)
+        except EntitlementKeySSLError as e:
+            logger.warning(f"IBM entitlement key could not be validated (SSL error): {e}")
+            raise
+        except RequestsException as e:
+            logger.warning(f"IBM entitlement key could not be validated (request error): {e}")
+            raise
+        if isValid:
+            logger.info("IBM entitlement key validation successful")
+        else:
+            logger.warning("IBM entitlement key validation failed: key was rejected")
+        return isValid
+
+    @staticmethod
+    def _unverifiedEntitlementKeyText(error: RequestsException):
+        """
+        Build the messages shown when the entitlement key could not be checked (as opposed to being rejected).
+
+        Returns:
+            tuple: (warning title, list of explanation lines, --no-confirm warning message)
+        """
+        if isinstance(error, EntitlementKeySSLError):
+            return (
+                "SSL certificate verification failed — could not validate the entitlement key",
+                ["This is likely caused by a corporate proxy or firewall using a self-signed certificate."],
+                "SSL certificate verification failed — could not validate the entitlement key. "
+                "This is likely caused by a corporate proxy or firewall using a self-signed certificate. "
+                "Your entitlement key may still be valid. Continuing due to --no-confirm flag.",
+            )
+        return (
+            "Could not validate the entitlement key",
+            ["The validation check could not be completed. This is often caused by a network, proxy or firewall problem."],
+            "Could not validate the entitlement key. "
+            "The validation check could not be completed, which is often caused by a network, proxy or firewall problem. "
+            "Your entitlement key may still be valid. Continuing due to --no-confirm flag.",
+        )
+
+    def handleEntitlementKeyUnverified(self, error: RequestsException) -> None:
+        """
+        Handle an error (SSL or any other request error) that prevented IBM entitlement key validation.
+        Used by the non-interactive flows.
+
+        With --no-confirm, warns and returns. Otherwise offers: 1) Continue anyway, 2) Quit.
+        """
+        title, reasons, noConfirmMessage = self._unverifiedEntitlementKeyText(error)
+        if self.noConfirm:
+            self.printWarning(noConfirmMessage)
+            return
+
+        self.printWarning(title)
+        print()
+        self.printDescription(
+            reasons
+            + [
+                "This does NOT necessarily mean your entitlement key is wrong.",
+                "Your key may be perfectly valid — the CLI simply could not connect to verify it.",
+                "",
+                "What would you like to do?",
+                "  1. Continue anyway (skip validation) — recommended if your key is correct",
+                "  2. Quit (exit the application)",
+            ]
+        )
+        choice = self.promptForInt("Select an option", min=1, max=2)
+        if choice == 2:
+            logger.info("User chose to quit because the entitlement key could not be validated")
+            exit(1)
+
+    def validateEntitlementKeyNonInteractive(self, entitlementKey: str) -> None:
+        """
+        Validate an IBM entitlement key supplied on the command line and handle any problem.
+
+        - Valid key: continues silently.
+        - Key rejected by cp.icr.io: warns that the key is not valid.
+        - Validation could not complete (SSL or other error): warns that the key could not be verified.
+
+        With --no-confirm the warning is shown and the install continues; otherwise the user
+        may choose to continue anyway or quit.
         """
         try:
-            logger.info(f"Validating IBM entitlement key against repository: {repository}")
-            isValid = validateIBMEntitlementKey(entitlementKey, repository, timeout)
-            if isValid:
-                logger.info("IBM entitlement key validation successful")
-            else:
-                logger.warning("IBM entitlement key validation failed")
-            return isValid
-        except Exception as e:
-            logger.error(f"Error validating IBM entitlement key: {e}")
-            logger.exception(e, stack_info=True)
-            return False
+            isValid = self.validateEntitlementKey(entitlementKey)
+        except RequestsException as e:
+            self.handleEntitlementKeyUnverified(e)
+            return
+        if not isValid:
+            self.handleEntitlementKeyInvalid()
+
+    def handleEntitlementKeyInvalid(self) -> None:
+        """
+        Handle an IBM entitlement key that cp.icr.io rejected. Used by the non-interactive flows.
+
+        With --no-confirm, warns and returns. Otherwise offers: 1) Continue anyway, 2) Quit.
+        """
+        if self.noConfirm:
+            self.printWarning("IBM entitlement key is not valid, but continuing due to --no-confirm flag")
+            return
+
+        self.printWarning("IBM entitlement key is not valid")
+        print()
+        self.printDescription(
+            [
+                "Please check that the entitlement key is correct and has not expired.",
+                "",
+                "What would you like to do?",
+                "  1. Continue anyway (skip validation)",
+                "  2. Quit (exit the application)",
+            ]
+        )
+        choice = self.promptForInt("Select an option", min=1, max=2)
+        if choice == 2:
+            logger.info("User chose to quit due to invalid entitlement key")
+            exit(1)
 
     @logMethodCall
     def promptForEntitlementKey(self, message: str, param: str, repository: str = "cp/mas/coreapi", timeout: int = 30) -> str:
@@ -597,11 +853,12 @@ class BaseApp(PrintMixin, PromptMixin):
 
         In interactive mode:
         - Validates the key after user input
-        - If invalid, offers: 1) Try again, 2) Continue anyway, 3) Quit
+        - If invalid, or if validation could not complete (SSL or other error), offers:
+          1) Try again, 2) Continue anyway, 3) Quit
         - Loops until valid key or user chooses to continue/quit
 
         In non-interactive mode with --no-confirm:
-        - Validates but only warns if invalid, does not block
+        - Validates but only warns if invalid or if validation could not complete, does not block
 
         Args:
             message: Prompt message to display
@@ -617,7 +874,14 @@ class BaseApp(PrintMixin, PromptMixin):
             entitlementKey = self.promptForString(message, param=None, isPassword=True)
 
             # Validate the key
-            isValid = self.validateEntitlementKey(entitlementKey, repository, timeout)
+            # Returns True (valid) or False (rejected). Raises if the check could not be completed
+            # (EntitlementKeySSLError for SSL errors, RequestException for any other error).
+            error = None
+            try:
+                isValid = self.validateEntitlementKey(entitlementKey, repository, timeout)
+            except RequestsException as e:
+                error = e
+                isValid = False
 
             if isValid:
                 # Key is valid, show success message and continue
@@ -625,24 +889,45 @@ class BaseApp(PrintMixin, PromptMixin):
                 self.setParam(param, entitlementKey)
                 return entitlementKey
 
-            # Key is invalid
+            # Validation could not complete (error) or the key was rejected (invalid)
             if self.noConfirm:
-                # Non-interactive mode with --no-confirm: warn but continue
-                self.printWarning("IBM entitlement key validation failed, but continuing due to --no-confirm flag")
+                if error is not None:
+                    self.printWarning(self._unverifiedEntitlementKeyText(error)[2])
+                else:
+                    self.printWarning("IBM entitlement key is not valid, but continuing due to --no-confirm flag")
                 self.setParam(param, entitlementKey)
                 return entitlementKey
 
-            # Interactive mode or non-interactive without --no-confirm: offer options
-            self.printWarning("IBM entitlement key validation failed")
-            print()
-            self.printDescription(
-                [
-                    "What would you like to do?",
-                    "  1. Try again (re-enter the entitlement key)",
-                    "  2. Continue anyway (skip validation)",
-                    "  3. Quit (exit the application)",
-                ]
-            )
+            # Interactive mode: build the warning and offer options
+            if error is not None:
+                title, reasons, _ = self._unverifiedEntitlementKeyText(error)
+                self.printWarning(title)
+                print()
+                self.printDescription(
+                    reasons
+                    + [
+                        "This does NOT necessarily mean your entitlement key is wrong.",
+                        "Your key may be perfectly valid — the CLI simply could not connect to verify it.",
+                        "",
+                        "What would you like to do?",
+                        "  1. Try again (re-enter the entitlement key)",
+                        "  2. Continue anyway (skip validation) — recommended if your key is correct",
+                        "  3. Quit (exit the application)",
+                    ]
+                )
+            else:
+                self.printWarning("IBM entitlement key is not valid")
+                print()
+                self.printDescription(
+                    [
+                        "Please check that the entitlement key is correct and has not expired.",
+                        "",
+                        "What would you like to do?",
+                        "  1. Try again (re-enter the entitlement key)",
+                        "  2. Continue anyway (skip validation)",
+                        "  3. Quit (exit the application)",
+                    ]
+                )
 
             choice = self.promptForInt("Select an option", min=1, max=3)
 
@@ -651,10 +936,10 @@ class BaseApp(PrintMixin, PromptMixin):
                 continue
             elif choice == 2:
                 # Continue anyway
-                logger.warning("User chose to continue with invalid entitlement key")
+                logger.warning("User chose to continue with unverified entitlement key")
                 self.setParam(param, entitlementKey)
                 return entitlementKey
             else:  # choice == 3
                 # Quit
-                logger.info("User chose to quit due to invalid entitlement key")
+                logger.info("User chose to quit due to entitlement key validation failure")
                 exit(1)
