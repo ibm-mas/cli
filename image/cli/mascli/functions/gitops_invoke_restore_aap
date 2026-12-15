@@ -46,9 +46,10 @@ Atlas Restore Configuration (Optional):
     mas-<ibm customer number>-<subscription id>-sls_sls_licensing when SLS_SERVICE is set (lower case; both read from its path)
   --catalog-build-id ${COLOR_YELLOW}CATALOG_BUILD_ID${TEXT_RESET}            Catalog build ID, passed to the AAP job as catalog_build_id
   --catalog-version ${COLOR_YELLOW}CATALOG_VERSION${TEXT_RESET}              Catalog version, e.g. v9-master-amd64, passed to the AAP job as catalog_version
-  The following are fixed and passed to the AAP job: mongodb_provider = 'atlas', mongodb_action = 'restore-database'
+  The following are fixed and passed to the AAP job: role_name = 'mongodb', mongodb_provider = 'atlas', mongodb_action = 'restore'
   The MongoDB credentials secret name is not an input; it is built as '<ACCOUNT_ID>/mongodb-atlas' and passed to the AAP job as
   mongodb_credentials_secret_name and atlas_aws_secret_name. REGION_NAME is passed as atlas_aws_region.
+  The backup S3 bucket name (see above) is also passed to the AAP job as atlas_backup_s3_bucket, and REGION_NAME as atlas_backup_s3_region.
   The Atlas API keys are not passed to the AAP job; the playbook reads them from the MongoDB credentials secret.
   --atlas-cluster-name ${COLOR_YELLOW}ATLAS_CLUSTER_NAME${TEXT_RESET}        Atlas cluster name, passed to the AAP job as atlas_cluster_name
   --atlas-project-id ${COLOR_YELLOW}ATLAS_PROJECT_ID${TEXT_RESET}            Atlas project ID, passed to the AAP job as atlas_project_id
@@ -319,8 +320,9 @@ function gitops_invoke_restore_aap() {
   # Fixed values
   local BACKUP_TYPE="full"
   local PRESERVE_GRANTS="true"
+  local ROLE_NAME="mongodb"
   local MONGODB_PROVIDER="atlas"
-  local MONGODB_ACTION="restore-database"
+  local MONGODB_ACTION="restore"
 
   # Display all parameters and AAP settings (AAP_TOKEN is never printed, AAP_PASSWORD is masked)
   echo "Parameters:"
@@ -336,6 +338,8 @@ function gitops_invoke_restore_aap() {
   echo "  IAM_USER_NAME      = ${IAM_USER_NAME}"
   echo "  MONGODB_CREDENTIALS_SECRET_NAME = ${MONGODB_CREDENTIALS_SECRET_NAME}" #pragma: allowlist secret
   echo "  S3_BUCKET_NAME     = ${S3_BUCKET_NAME:-}"
+  echo "  ATLAS_BACKUP_S3_BUCKET = ${S3_BUCKET_NAME:-}"
+  echo "  ATLAS_BACKUP_S3_REGION = ${AWS_REGION:-}"
   echo "  AWS_REGION         = ${AWS_REGION:-}"
   echo "  SLS_SERVICE        = ${SLS_SERVICE:-}"
   echo "  ATLAS_SLS_DATABASE = ${ATLAS_SLS_DATABASE}"
@@ -344,6 +348,7 @@ function gitops_invoke_restore_aap() {
   echo "  BACKUP_TYPE        = ${BACKUP_TYPE}"
   echo "  PRESERVE_GRANTS    = ${PRESERVE_GRANTS}"
   echo "  DB2_RESTORE_TIMESTAMP = ${DB2_RESTORE_TIMESTAMP:-}"
+  echo "  ROLE_NAME          = ${ROLE_NAME}"
   echo "  MONGODB_PROVIDER   = ${MONGODB_PROVIDER}"
   echo "  MONGODB_ACTION     = ${MONGODB_ACTION}"
   echo "  CATALOG_BUILD_ID   = ${CATALOG_BUILD_ID:-}"
@@ -426,10 +431,13 @@ function gitops_invoke_restore_aap() {
     --arg aws_region "${AWS_REGION:-}" \
     --arg db2_app_names "${DB2_APP_LIST}" \
     --arg s3_bucket "${S3_BUCKET_NAME:-}" \
+    --arg atlas_backup_s3_bucket "${S3_BUCKET_NAME:-}" \
     --arg test_framework_s3_path "${TEST_FRAMEWORK_S3_PATH}" \
     --arg backup_type "${BACKUP_TYPE}" \
     --arg preserve_grants "${PRESERVE_GRANTS}" \
     --arg db2_restore_timestamp "${DB2_RESTORE_TIMESTAMP:-}" \
+    --arg role_name "${ROLE_NAME}" \
+    --arg atlas_backup_s3_region "${AWS_REGION:-}" \
     --arg mongodb_provider "${MONGODB_PROVIDER}" \
     --arg mongodb_action "${MONGODB_ACTION}" \
     --arg atlas_aws_secret_name "${MONGODB_CREDENTIALS_SECRET_NAME}" \
@@ -439,7 +447,7 @@ function gitops_invoke_restore_aap() {
     --arg atlas_sls_database "${ATLAS_SLS_DATABASE}" \
     --arg atlas_cluster_name "${ATLAS_CLUSTER_NAME:-}" \
     --arg atlas_project_id "${ATLAS_PROJECT_ID:-}" \
-    '{extra_vars: {account_id: $account_id, cluster_id: $k8s_cluster_name, k8s_cluster_name: $k8s_cluster_name, mas_instance_id: $mas_instance_id, region_id: $region_id, region_name: $region_name, backup_enabled: ($backup_enabled == "true"), restore_enabled: ($restore_enabled == "true"), iam_user_name: $iam_user_name, mongodb_credentials_secret_name: $mongodb_credentials_secret_name, s3_bucket_name: $s3_bucket_name, s3_bucket: $s3_bucket, test_framework_s3_path: $test_framework_s3_path, backup_type: $backup_type, preserve_grants: $preserve_grants, db2_restore_timestamp: $db2_restore_timestamp, mongodb_provider: $mongodb_provider, mongodb_action: $mongodb_action, atlas_aws_secret_name: $atlas_aws_secret_name, atlas_aws_region: $atlas_aws_region, catalog_build_id: $catalog_build_id, aws_region: $aws_region, catalog_version: $catalog_version, atlas_sls_database: $atlas_sls_database, atlas_cluster_name: $atlas_cluster_name, atlas_project_id: $atlas_project_id, db2_app_names: ($db2_app_names | split("\n") | map(select(length > 0)) | join(" "))}}')
+    '{extra_vars: {account_id: $account_id, cluster_id: $k8s_cluster_name, k8s_cluster_name: $k8s_cluster_name, mas_instance_id: $mas_instance_id, region_id: $region_id, region_name: $region_name, backup_enabled: ($backup_enabled == "true"), restore_enabled: ($restore_enabled == "true"), iam_user_name: $iam_user_name, mongodb_credentials_secret_name: $mongodb_credentials_secret_name, s3_bucket_name: $s3_bucket_name, s3_bucket: $s3_bucket, atlas_backup_s3_bucket: $atlas_backup_s3_bucket, atlas_backup_s3_region: $atlas_backup_s3_region, test_framework_s3_path: $test_framework_s3_path, backup_type: $backup_type, preserve_grants: $preserve_grants, db2_restore_timestamp: $db2_restore_timestamp, role_name: $role_name, mongodb_provider: $mongodb_provider, mongodb_action: $mongodb_action, atlas_aws_secret_name: $atlas_aws_secret_name, atlas_aws_region: $atlas_aws_region, catalog_build_id: $catalog_build_id, aws_region: $aws_region, catalog_version: $catalog_version, atlas_sls_database: $atlas_sls_database, atlas_cluster_name: $atlas_cluster_name, atlas_project_id: $atlas_project_id, db2_app_names: ($db2_app_names | split("\n") | map(select(length > 0)) | join(" "))}}')
 
 
   local ATTEMPT=0 JOB_ID JOB_STATUS ELAPSED
