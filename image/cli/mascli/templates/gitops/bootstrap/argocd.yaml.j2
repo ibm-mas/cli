@@ -1829,6 +1829,11 @@ spec:
         memory: 128Mi
   tls:
     ca: {}
+{% if GITHUB_CA_CERT is defined and GITHUB_CA_CERT != "" %}
+    initialCerts:
+      {{ GITHUB_CA_HOST }}: |
+{{ GITHUB_CA_CERT | indent(8, true) }}
+{% endif %}
   redis:
     resources:
       limits:
