@@ -115,11 +115,10 @@ class AdditionalConfigsMixin:
         # If we've set up a local config directory then provide details about what's included in it
         # and generate the secret that will be used in the pipeline
         if self.localConfigDir is not None:
-            # Get list of files in localConfigDir
-            configFilesPath = rf"{self.localConfigDir}/*.yaml"
-            configFiles = glob(configFilesPath)
+            # Get list of files in localConfigDir (both .yaml and .yml are accepted)
+            configFiles = glob(f"{self.localConfigDir}/*.yaml") + glob(f"{self.localConfigDir}/*.yml")
             if len(configFiles) == 0:
-                self.fatalError(f"No configuration files (*.yaml) were found in {self.localConfigDir}")
+                self.fatalError(f"No configuration files (*.yaml, *.yml) were found in {self.localConfigDir}")
 
             print_formatted_text("The following additional configurations will be applied:")
             for cf in configFiles:
@@ -133,6 +132,7 @@ class AdditionalConfigsMixin:
             # Generate the secret and apply it to the cluster
             secret = {"apiVersion": "v1", "kind": "Secret", "type": "Opaque", "metadata": {"name": "pipeline-additional-configs"}}
             additionalConfigsSecret = self.addFilesToSecret(secret, self.localConfigDir, "yaml")
+            additionalConfigsSecret = self.addFilesToSecret(additionalConfigsSecret, self.localConfigDir, "yml")
             logger.debug(additionalConfigsSecret)
             self.additionalConfigsSecret = additionalConfigsSecret
 
