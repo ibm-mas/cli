@@ -33,6 +33,7 @@ spec:
         BACKUP_FLAGS=(
           --instance-id "$MAS_INSTANCE_ID"
           --backup-storage-class "$BACKUP_STORAGE_CLASS"
+          --backup-storage-access-mode "$BACKUP_STORAGE_ACCESS_MODE"
           --upload-backup
           --artifactory-url "$ARTIFACTORY_URL"
           --artifactory-repository "$ARTIFACTORY_REPOSITORY"
@@ -71,6 +72,11 @@ spec:
             secretKeyRef:
               name: mas-fvt-backup
               key: BACKUP_STORAGE_CLASS
+        - name: BACKUP_STORAGE_ACCESS_MODE
+          valueFrom:
+            secretKeyRef:
+              name: mas-fvt-backup
+              key: BACKUP_STORAGE_ACCESS_MODE
         - name: ARTIFACTORY_URL
           valueFrom:
             secretKeyRef:
