@@ -1913,6 +1913,7 @@ function generate_storage_class_name() {
 # If <type> is not supported, an error will be echoed to stderr and function will exit 1
 #
 # Optional seventh parameter IOPS: only applies to gp3. When set, an "iops" parameter is added to the gp3 storage class.
+# Optional eighth parameter THROUGHPUT: only applies to gp3. When set, an "throughput" parameter is added to the gp3 storage class.
 #
 # Example usage:
 #   export STORAGE_CLASS_DEFINITIONS
@@ -1951,6 +1952,7 @@ function generate_storage_class_def() {
   DEPENDENCY="${5}"
   STORAGE_CLASS_DEFINITIONS_SO_FAR="$6"
   IOPS="${7}"
+  THROUGHPUT="${8}"
 
   STORAGE_CLASS_NAME=$(generate_storage_class_name "${INPUT_STORAGE_CLASS_NAME}" "${CLUSTER_ID}" "${MAS_INSTANCE_ID}" "${MAS_APP_ID}" "${DEPENDENCY}" )
 
@@ -1981,7 +1983,11 @@ function generate_storage_class_def() {
     if [[ -n "${IOPS}" ]]; then
       GP3_IOPS_PARAM=', "iops": "'${IOPS}'"'
     fi
-    STORAGE_CLASS_DEF='{"provisioner": "ebs.csi.aws.com", "parameters": { "type": "gp3", "encrypted": "true"'${GP3_IOPS_PARAM}' }, "allowVolumeExpansion": "true", "reclaimPolicy": "Retain", "volumeBindingMode": "WaitForFirstConsumer" }'
+    GP3_THROUGHPUT_PARAM=""
+    if [[ -n "${THROUGHPUT}" ]]; then
+      GP3_THROUGHPUT_PARAM=', "throughput": "'${THROUGHPUT}'"'
+    fi
+    STORAGE_CLASS_DEF='{"provisioner": "ebs.csi.aws.com", "parameters": { "type": "gp3", "encrypted": "true", '${GP3_IOPS_PARAM}', '${GP3_THROUGHPUT_PARAM}' }, "allowVolumeExpansion": "true", "reclaimPolicy": "Retain", "volumeBindingMode": "WaitForFirstConsumer" }'
   else
     echo "Unsupported StorageClass type: ${STORAGE_CLASS_TYPE}" >&2
     exit 1
