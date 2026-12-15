@@ -10,13 +10,17 @@
 #
 # *****************************************************************************
 
-# Verifies, via the Instana Analyze API, that an AI Service tenant namespace has been
-# fully removed from a cluster. It is the gate that must pass before the tenant's secrets
-# are purged from AWS Secrets Manager (see gitops_deprovision_aiservice_tenant).
+# Verifies, via the Instana Analyze API, that no pods remain in an AI Service tenant namespace.
+# It is the gate that must pass before the tenant's secrets are purged from AWS Secrets Manager
+# (see gitops_deprovision_aiservice_tenant).
+#
+# NOTE: this only checks the pods (kubernetesPod entities) Instana reports for the namespace. It does not
+# check that the namespace object itself has been deleted, so the namespace could still exist (for example
+# empty, or in Terminating state) when this script returns 0.
 #
 # Exit codes:
 #   0 - Instana reports no pods left in the tenant namespace (totalHits == 0): safe to purge secrets
-#   1 - namespace still active after the timeout, Instana unreachable, or cluster not visible in Instana
+#   1 - pods still reported after the timeout, Instana unreachable, or cluster not visible in Instana
 #
 # Environment variables:
 #   INSTANA_URL                    (required) e.g. https://myunit-mytenant.instana.io
@@ -94,21 +98,21 @@ def main():
             if not cluster_seen:
                 cluster_hits = count_pods(base_url, token, window, cluster_name)
                 if cluster_hits == 0:
-                    print(f"Instana reports no pods for cluster {cluster_name}; cannot verify namespace removal")
+                    print(f"Instana reports no pods for cluster {cluster_name}; cannot verify that no pods remain in the namespace")
                     raise RuntimeError("cluster not visible in Instana")
                 cluster_seen = True
 
             total_hits = count_pods(base_url, token, window, cluster_name, namespace)
             if total_hits == 0:
-                print(f"totalHits == 0: namespace {namespace} is gone, safe to purge secrets")
+                print(f"totalHits == 0: no pods remain in namespace {namespace} (namespace object not checked), safe to purge secrets")
                 return 0
-            print(f"totalHits == {total_hits}: namespace {namespace} still active")
+            print(f"totalHits == {total_hits}: {total_hits} pod(s) still reported in namespace {namespace}")
         except (urllib.error.URLError, TimeoutError, RuntimeError, ValueError) as exc:
             # Includes HTTP 4xx/5xx (HTTPError), network failures and non-JSON responses. Never treat as "deleted".
             print(f"Instana check failed: {exc}")
 
         if time.monotonic() + interval > deadline:
-            print(f"ERROR: namespace removal not verified within {timeout // 60} minutes; secrets are preserved")
+            print(f"ERROR: pods still reported in namespace, or Instana could not be checked, within {timeout // 60} minutes; secrets are preserved")
             return 1
         time.sleep(interval)
 
