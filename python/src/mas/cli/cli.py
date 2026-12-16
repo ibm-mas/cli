@@ -311,9 +311,6 @@ class BaseApp(PrintMixin, PromptMixin):
 
         A warning is logged when the bundle cannot be found.
 
-        Args:
-            action (str): The MAS action name (e.g. install, upgrade, update, etc.)
-
         Returns:
             str: Directory containing the bundle's kustomization.yaml, or the container default if none is found
         """
