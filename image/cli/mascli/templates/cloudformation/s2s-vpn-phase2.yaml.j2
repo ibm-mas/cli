@@ -1,0 +1,208 @@
+{#-
+  Phase 2 (DB2 access endpoints) fragment for s2s-vpn-setup-multipleCluster.yaml.
+  Rendered by `mas gitops-s2svpn` from the Clusters -> Instances -> Apps list and
+  deep-merged (Resources + Outputs) into the base template.
+
+  Input data (JSON):
+    CustomerId, Clusters[]:
+      ClusterKey, NlbArn, ProviderVpcId, ProviderSecurityGroupId,
+      EndpointServiceName, AdditionalIngressCidrs (comma separated, optional),
+      Instances[]: InstanceId, Apps[]:
+        AppKey, AppName, Db2Type, Db2Name, Db2ListenerPort, Db2TargetPort, TargetMode
+
+  Per cluster : ConsumerVpcEndpoint<Cluster>
+  Per app     : Db2TargetGroup<Cluster><App>, Db2NlbListener<Cluster><App>,
+                ConsumerSgIngress<Cluster><App>, ConsumerSgIngressAdd<n><Cluster><App>,
+                ProviderSgIngress<Cluster><App> (INCLUSTERDB2 + provider SG only)
+-#}
+{%- macro lid(value) -%}{{ value | string | title | replace('-', '') | replace('_', '') | replace('.', '') | replace(' ', '') }}{%- endmacro -%}
+{%- macro common_tags() %}
+        - Key: BusinessUnit
+          Value: !Ref BusinessUnit
+        - Key: SpendEnv
+          Value: !Ref SpendEnv
+        - Key: ProductLine
+          Value: !Ref ProductLine
+        - Key: CustomerName
+          Value: !Ref CustomerName
+        - Key: CustomerId
+          Value: !Ref CustomerId
+        - !If [HasAdditionalTag1, {Key: !Ref AdditionalTagKey1, Value: !Ref AdditionalTagValue1}, !Ref "AWS::NoValue"]
+        - !If [HasAdditionalTag2, {Key: !Ref AdditionalTagKey2, Value: !Ref AdditionalTagValue2}, !Ref "AWS::NoValue"]
+{%- endmacro %}
+Resources:
+{%- for cluster in Clusters %}
+{%- set cid = lid(cluster.ClusterKey) %}
+
+  # ══ Cluster {{ cluster.ClusterKey }} ═══════════════════════════════════════════
+  # ── VPC Interface Endpoint (consumer VPC) ─────────────────────────────────────
+  ConsumerVpcEndpoint{{ cid }}:
+    Type: AWS::EC2::VPCEndpoint
+    DependsOn:
+      - VpnGatewayAttachment
+      - CustomerSubnet
+    Properties:
+      ServiceName: "{{ cluster.EndpointServiceName }}"
+      VpcId: !Ref CustomerVpc
+      VpcEndpointType: Interface
+      SubnetIds:
+        - !Ref CustomerSubnet
+      SecurityGroupIds:
+        - !Ref CustomerDefaultSg
+      PrivateDnsEnabled: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${CustomerId}-${AwsRegion}-{{ cluster.ClusterKey }}-vpce-db2-access"
+        - Key: ClusterKey
+          Value: "{{ cluster.ClusterKey }}"
+        - Key: Purpose
+          Value: "RDS-DB2-PrivateLink"
+        - Key: Service
+          Value: "{{ cluster.EndpointServiceName }}"
+        - Key: ManagedBy
+          Value: "CloudFormation"
+{{- common_tags() }}
+{%- for instance in cluster.Instances %}
+{%- for app in instance.Apps %}
+{%- set aid = lid(app.AppKey) %}
+{%- set tg_name = ('%s-tg-%s-%s' % (CustomerId, cluster.ClusterKey, app.AppKey))[:32].rstrip('-') %}
+
+  # ── {{ cluster.ClusterKey }} / {{ instance.InstanceId }} / {{ app.AppKey }} ({{ app.Db2Type }}) ──
+  Db2TargetGroup{{ cid }}{{ aid }}:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      # Name limited to 32 chars (AWS limit)
+      Name: "{{ tg_name }}"
+      Protocol: TCP
+      Port: {{ app.Db2TargetPort }}
+      VpcId: "{{ cluster.ProviderVpcId }}"
+      TargetType: "{{ 'instance' if app.Db2Type == 'INCLUSTERDB2' else 'ip' }}"
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: "300"
+      HealthCheckEnabled: true
+      HealthCheckProtocol: TCP
+      HealthCheckPort: "{{ app.Db2TargetPort }}"
+      HealthCheckIntervalSeconds: 30
+      HealthyThresholdCount: 3
+      UnhealthyThresholdCount: 3
+      Tags:
+        - Key: Name
+          Value: "{{ tg_name }}"
+        - Key: DB2Name
+          Value: "{{ app.Db2Name }}"
+        - Key: ClusterKey
+          Value: "{{ cluster.ClusterKey }}"
+        - Key: InstanceId
+          Value: "{{ instance.InstanceId | default('', true) }}"
+        - Key: AppKey
+          Value: "{{ app.AppKey }}"
+        - Key: AppName
+          Value: "{{ app.AppName | default('', true) }}"
+        - Key: ListenerPort
+          Value: "{{ app.Db2ListenerPort }}"
+        - Key: TargetPort
+          Value: "{{ app.Db2TargetPort }}"
+        - Key: TargetMode
+          Value: "{{ app.TargetMode | default('', true) }}"
+        - Key: DB2Type
+          Value: "{{ app.Db2Type }}"
+        - Key: Purpose
+          Value: "RDS-DB2-PrivateLink"
+        - Key: ManagedBy
+          Value: "CloudFormation"
+        - Key: Module
+          Value: "mas-iac-aws-s2s-endpoints"
+{{- common_tags() }}
+
+  Db2NlbListener{{ cid }}{{ aid }}:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: "{{ cluster.NlbArn }}"
+      Protocol: TCP
+      Port: {{ app.Db2ListenerPort }}
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref Db2TargetGroup{{ cid }}{{ aid }}
+      Tags:
+        - Key: Name
+          Value: !Sub "${CustomerId}-${AwsRegion}-listener-{{ cluster.ClusterKey }}-{{ app.AppKey }}"
+        - Key: ClusterKey
+          Value: "{{ cluster.ClusterKey }}"
+        - Key: InstanceId
+          Value: "{{ instance.InstanceId | default('', true) }}"
+        - Key: AppKey
+          Value: "{{ app.AppKey }}"
+        - Key: ListenerPort
+          Value: "{{ app.Db2ListenerPort }}"
+        - Key: TargetGroup
+          Value: "{{ tg_name }}"
+        - Key: Purpose
+          Value: "RDS-DB2-PrivateLink"
+        - Key: ManagedBy
+          Value: "CloudFormation"
+{{- common_tags() }}
+
+  ConsumerSgIngress{{ cid }}{{ aid }}:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref CustomerDefaultSg
+      IpProtocol: tcp
+      FromPort: {{ app.Db2ListenerPort }}
+      ToPort: {{ app.Db2ListenerPort }}
+      CidrIp: !Ref VpcCidr
+      Description: "Allow inbound DB2 traffic for {{ cluster.ClusterKey }}/{{ app.AppKey }} on port {{ app.Db2ListenerPort }} from consumer VPC"
+{%- for cidr in (cluster.AdditionalIngressCidrs or '').split(',') %}
+{%- if cidr.strip() %}
+
+  ConsumerSgIngressAdd{{ loop.index }}{{ cid }}{{ aid }}:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref CustomerDefaultSg
+      IpProtocol: tcp
+      FromPort: {{ app.Db2ListenerPort }}
+      ToPort: {{ app.Db2ListenerPort }}
+      CidrIp: "{{ cidr.strip() }}"
+      Description: "Additional inbound DB2 traffic for {{ cluster.ClusterKey }}/{{ app.AppKey }} on port {{ app.Db2ListenerPort }}"
+{%- endif %}
+{%- endfor %}
+{%- if app.Db2Type == 'INCLUSTERDB2' and cluster.ProviderSecurityGroupId %}
+
+  ProviderSgIngress{{ cid }}{{ aid }}:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: "{{ cluster.ProviderSecurityGroupId }}"
+      IpProtocol: tcp
+      FromPort: {{ app.Db2TargetPort }}
+      ToPort: {{ app.Db2TargetPort }}
+      CidrIp: "0.0.0.0/0"
+      Description: "Allow NLB to reach INCLUSTERDB2 target port {{ app.Db2TargetPort }} for {{ CustomerId }}/{{ cluster.ClusterKey }}/{{ app.AppKey }}"
+{%- endif %}
+{%- endfor %}
+{%- endfor %}
+{%- endfor %}
+
+Outputs:
+{%- for cluster in Clusters %}
+{%- set cid = lid(cluster.ClusterKey) %}
+  ConsumerVpcEndpointId{{ cid }}:
+    Description: "VPC Interface Endpoint ID in the consumer VPC for cluster {{ cluster.ClusterKey }}"
+    Value: !Ref ConsumerVpcEndpoint{{ cid }}
+    Export:
+      Name: !Sub "${AWS::StackName}-ConsumerVpcEndpointId-{{ cid }}"
+{%- for instance in cluster.Instances %}
+{%- for app in instance.Apps %}
+{%- set aid = lid(app.AppKey) %}
+  Db2TargetGroupArn{{ cid }}{{ aid }}:
+    Description: "NLB Target Group ARN for {{ cluster.ClusterKey }}/{{ app.AppKey }}"
+    Value: !Ref Db2TargetGroup{{ cid }}{{ aid }}
+    Export:
+      Name: !Sub "${AWS::StackName}-Db2TargetGroupArn-{{ cid }}{{ aid }}"
+  Db2NlbListenerArn{{ cid }}{{ aid }}:
+    Description: "NLB Listener ARN for {{ cluster.ClusterKey }}/{{ app.AppKey }}"
+    Value: !Ref Db2NlbListener{{ cid }}{{ aid }}
+    Export:
+      Name: !Sub "${AWS::StackName}-Db2NlbListenerArn-{{ cid }}{{ aid }}"
+{%- endfor %}
+{%- endfor %}
+{%- endfor %}

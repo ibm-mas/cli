@@ -58,36 +58,10 @@ spec:
       type: string
       default: ''
 
-    # DB2 Access Endpoint
-    - name: Db2Type
+    # DB2 Access Endpoints — nested Clusters -> Instances -> Apps list from vpn.yaml,
+    # passed as one JSON array string (see `mas gitops-s2svpn --help`).
+    - name: ClustersJson
       type: string
-      default: 'RDSDB2'
-    - name: Db2ListenerPort
-      type: string
-      default: ''
-    - name: Db2TargetPort
-      type: string
-      default: ''
-    - name: Db2Name
-      type: string
-    - name: ClusterKey
-      type: string
-      default: ''
-    - name: AppKey
-      type: string
-      default: ''
-    - name: NlbArn
-      type: string
-    - name: ProviderVpcId
-      type: string
-    - name: ProviderSecurityGroupId
-      type: string
-      default: ''
-    - name: EndpointServiceName
-      type: string
-    - name: AdditionalIngressCidrs
-      type: string
-      default: ''
 
     # Tagging
     - name: BusinessUnit
@@ -167,29 +141,10 @@ spec:
         - name: Tunnel2Psk
           value: $(params.Tunnel2Psk)
 
-        # DB2 Access Endpoint
-        - name: Db2Type
-          value: $(params.Db2Type)
-        - name: Db2ListenerPort
-          value: $(params.Db2ListenerPort)
-        - name: Db2TargetPort
-          value: $(params.Db2TargetPort)
-        - name: Db2Name
-          value: $(params.Db2Name)
-        - name: ClusterKey
-          value: $(params.ClusterKey)
-        - name: AppKey
-          value: $(params.AppKey)
-        - name: NlbArn
-          value: $(params.NlbArn)
-        - name: ProviderVpcId
-          value: $(params.ProviderVpcId)
-        - name: ProviderSecurityGroupId
-          value: $(params.ProviderSecurityGroupId)
-        - name: EndpointServiceName
-          value: $(params.EndpointServiceName)
-        - name: AdditionalIngressCidrs
-          value: $(params.AdditionalIngressCidrs)
+        # DB2 Access Endpoints — nested Clusters -> Instances -> Apps list from vpn.yaml,
+        # passed as one JSON array string (see `mas gitops-s2svpn --help`).
+        - name: ClustersJson
+          value: $(params.ClustersJson)
 
         # Tagging
         - name: BusinessUnit

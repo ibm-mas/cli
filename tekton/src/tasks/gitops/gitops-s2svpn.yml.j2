@@ -59,36 +59,10 @@ spec:
       type: string
       default: ''
 
-    # DB2 Access Endpoint
-    - name: Db2Type
+    # DB2 Access Endpoints — nested Clusters -> Instances -> Apps list from vpn.yaml,
+    # passed as one JSON array string (see `mas gitops-s2svpn --help`).
+    - name: ClustersJson
       type: string
-      default: 'RDSDB2'
-    - name: Db2ListenerPort
-      type: string
-      default: ''
-    - name: Db2TargetPort
-      type: string
-      default: ''
-    - name: Db2Name
-      type: string
-    - name: ClusterKey
-      type: string
-      default: ''
-    - name: AppKey
-      type: string
-      default: ''
-    - name: NlbArn
-      type: string
-    - name: ProviderVpcId
-      type: string
-    - name: ProviderSecurityGroupId
-      type: string
-      default: ''
-    - name: EndpointServiceName
-      type: string
-    - name: AdditionalIngressCidrs
-      type: string
-      default: ''
 
     # Tagging
     - name: BusinessUnit
@@ -159,29 +133,11 @@ spec:
       - name: TUNNEL2_PSK
         value: $(params.Tunnel2Psk)
 
-      # DB2 Access Endpoint
-      - name: DB2_TYPE
-        value: $(params.Db2Type)
-      - name: DB2_LISTENER_PORT
-        value: $(params.Db2ListenerPort)
-      - name: DB2_TARGET_PORT
-        value: $(params.Db2TargetPort)
-      - name: DB2_NAME
-        value: $(params.Db2Name)
-      - name: CLUSTER_KEY
-        value: $(params.ClusterKey)
-      - name: APP_KEY
-        value: $(params.AppKey)
-      - name: NLB_ARN
-        value: $(params.NlbArn)
-      - name: PROVIDER_VPC_ID
-        value: $(params.ProviderVpcId)
-      - name: PROVIDER_SECURITY_GROUP_ID
-        value: $(params.ProviderSecurityGroupId)
-      - name: ENDPOINT_SERVICE_NAME
-        value: $(params.EndpointServiceName)
-      - name: ADDITIONAL_INGRESS_CIDRS
-        value: $(params.AdditionalIngressCidrs)
+      # DB2 Access Endpoints — nested Clusters -> Instances -> Apps list from vpn.yaml,
+      # passed as one JSON array string (see `mas gitops-s2svpn --help`).
+      # Read from the environment by `mas gitops-s2svpn` (CLUSTERS_JSON).
+      - name: CLUSTERS_JSON
+        value: $(params.ClustersJson)
 
       # Tagging
       - name: BUSINESS_UNIT
@@ -210,6 +166,8 @@ spec:
     - name: provision-s2svpn
       args:
         - |-
+          # DB2 clusters/instances/apps are read from the CLUSTERS_JSON env var (JSON contains
+          # quotes, so it is not passed through the eval'd command line).
           CMD="mas gitops-s2svpn \
             --customer-id \"${CUSTOMER_ID}\" \
             --customer-name \"${CUSTOMER_NAME}\" \
@@ -228,17 +186,6 @@ spec:
             --tunnel2-inside-cidr \"${TUNNEL2_INSIDE_CIDR:-""}\" \
             --tunnel1-psk \"${TUNNEL1_PSK:-""}\" \
             --tunnel2-psk \"${TUNNEL2_PSK:-""}\" \
-            --db2-type \"${DB2_TYPE:-""}\" \
-            --db2-listener-port \"${DB2_LISTENER_PORT:-""}\" \
-            --db2-target-port \"${DB2_TARGET_PORT:-""}\" \
-            --db2-name \"${DB2_NAME}\" \
-            --cluster-key \"${CLUSTER_KEY:-""}\" \
-            --app-key \"${APP_KEY:-""}\" \
-            --nlb-arn \"${NLB_ARN}\" \
-            --provider-vpc-id \"${PROVIDER_VPC_ID}\" \
-            --provider-security-group-id \"${PROVIDER_SECURITY_GROUP_ID:-""}\" \
-            --endpoint-service-name \"${ENDPOINT_SERVICE_NAME}\" \
-            --additional-ingress-cidrs \"${ADDITIONAL_INGRESS_CIDRS:-""}\" \
             --business-unit \"${BUSINESS_UNIT:-""}\" \
             --spend-env \"${SPEND_ENV:-""}\" \
             --product-line \"${PRODUCT_LINE:-""}\" \

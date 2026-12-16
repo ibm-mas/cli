@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 
-# CloudFormation template path (baked into the CLI image)
-S2SVPN_CFN_TEMPLATE="${CLI_DIR}/templates/cloudformation/s2s-vpn-setup-2.yaml"
+# CloudFormation templates (baked into the CLI image).
+#   - base      : Phase 1 (VPC + VPN) and shared resources
+#   - phase2    : jinja fragment rendered per Cluster -> Instance -> App and
+#                 merged into the base template at deploy time
+S2SVPN_CFN_TEMPLATE="${CLI_DIR}/templates/cloudformation/s2s-vpn-setup-multipleCluster.yaml"
+S2SVPN_CFN_PHASE2_TEMPLATE="${CLI_DIR}/templates/cloudformation/s2s-vpn-phase2.yaml.j2"
+
+# CloudFormation limit for --template-body / --template-file (no S3 bucket)
+S2SVPN_CFN_MAX_TEMPLATE_BYTES=51200
 
 function gitops_s2svpn_help() {
   [[ -n "$1" ]] && echo_warning "$1"
@@ -39,7 +46,20 @@ VPN — Tunnel Configuration (optional):
       --tunnel1-psk             ${COLOR_YELLOW}TUNNEL1_PSK${TEXT_RESET}                   Tunnel 1 pre-shared key (blank = auto-generate)
       --tunnel2-psk             ${COLOR_YELLOW}TUNNEL2_PSK${TEXT_RESET}                   Tunnel 2 pre-shared key (blank = auto-generate)
 
-DB2 Access Endpoint:
+DB2 Access Endpoints (Clusters -> Instances -> Apps):
+      --params-file             ${COLOR_YELLOW}PARAMS_FILE${TEXT_RESET}                   Path to vpn.yaml (e.g. saas-envs/s2svpn/<customer>/vpn.yaml).
+                                                          Supplies every field above plus the nested Clusters list.
+                                                          Explicit flags / env vars take precedence over the file.
+      --clusters-json           ${COLOR_YELLOW}CLUSTERS_JSON${TEXT_RESET}                 Clusters list as a JSON array (alternative to --params-file)
+
+  Each cluster : ClusterKey, NlbArn, ProviderVpcId, EndpointServiceName,
+                 ProviderSecurityGroupId (optional), AdditionalIngressCidrs (optional, comma separated),
+                 Instances[]
+  Each instance: InstanceId, Apps[]
+  Each app     : AppKey, AppName, Db2Type (RDSDB2|INCLUSTERDB2), Db2Name, Db2ListenerPort,
+                 Db2TargetPort (default: 50001 for RDSDB2, listener port for INCLUSTERDB2), TargetMode
+
+Single app (legacy flags, used only when no Clusters list is supplied):
       --db2-type                ${COLOR_YELLOW}DB2_TYPE${TEXT_RESET}                      RDSDB2 or INCLUSTERDB2
       --db2-listener-port       ${COLOR_YELLOW}DB2_LISTENER_PORT${TEXT_RESET}             NLB listener port
       --db2-target-port         ${COLOR_YELLOW}DB2_TARGET_PORT${TEXT_RESET}               DB2 backend target port
@@ -89,6 +109,15 @@ function gitops_s2svpn_noninteractive() {
       --tunnel2-inside-cidr)            export TUNNEL2_INSIDE_CIDR=$1 && shift ;;
       --tunnel1-psk)                    export TUNNEL1_PSK=$1 && shift ;;
       --tunnel2-psk)                    export TUNNEL2_PSK=$1 && shift ;;
+      --business-unit)                  export BUSINESS_UNIT=$1 && shift ;;
+      --spend-env)                      export SPEND_ENV=$1 && shift ;;
+      --product-line)                   export PRODUCT_LINE=$1 && shift ;;
+      --additional-tag-key1)            export ADDITIONAL_TAG_KEY1=$1 && shift ;;
+      --additional-tag-value1)          export ADDITIONAL_TAG_VALUE1=$1 && shift ;;
+      --additional-tag-key2)            export ADDITIONAL_TAG_KEY2=$1 && shift ;;
+      --additional-tag-value2)          export ADDITIONAL_TAG_VALUE2=$1 && shift ;;
+      --params-file)                    export PARAMS_FILE=$1 && shift ;;
+      --clusters-json)                  export CLUSTERS_JSON=$1 && shift ;;
       --db2-type)                       export DB2_TYPE=$1 && shift ;;
       --db2-listener-port)              export DB2_LISTENER_PORT=$1 && shift ;;
       --db2-target-port)                export DB2_TARGET_PORT=$1 && shift ;;
@@ -100,13 +129,6 @@ function gitops_s2svpn_noninteractive() {
       --provider-security-group-id)     export PROVIDER_SECURITY_GROUP_ID=$1 && shift ;;
       --endpoint-service-name)          export ENDPOINT_SERVICE_NAME=$1 && shift ;;
       --additional-ingress-cidrs)       export ADDITIONAL_INGRESS_CIDRS=$1 && shift ;;
-      --business-unit)                  export BUSINESS_UNIT=$1 && shift ;;
-      --spend-env)                      export SPEND_ENV=$1 && shift ;;
-      --product-line)                   export PRODUCT_LINE=$1 && shift ;;
-      --additional-tag-key1)            export ADDITIONAL_TAG_KEY1=$1 && shift ;;
-      --additional-tag-value1)          export ADDITIONAL_TAG_VALUE1=$1 && shift ;;
-      --additional-tag-key2)            export ADDITIONAL_TAG_KEY2=$1 && shift ;;
-      --additional-tag-value2)          export ADDITIONAL_TAG_VALUE2=$1 && shift ;;
       -h|--help)
         gitops_s2svpn_help ;;
       *)
@@ -115,7 +137,77 @@ function gitops_s2svpn_noninteractive() {
         exit 1 ;;
     esac
   done
+}
 
+# Fill any variable that is still empty from the top-level fields of the params file.
+# Explicit flags / environment variables win over the file.
+function gitops_s2svpn_load_params_file() {
+  [[ -z "$PARAMS_FILE" ]] && return 0
+  [[ ! -f "$PARAMS_FILE" ]] && gitops_s2svpn_help "PARAMS_FILE not found: ${PARAMS_FILE}"
+
+  local mapping="CustomerId:CUSTOMER_ID CustomerName:CUSTOMER_NAME AccountName:ACCOUNT_NAME AwsRegion:AWS_REGION
+    VpcCidr:VPC_CIDR SubnetCidr:SUBNET_CIDR
+    ExistingCustomerGatewayId:EXISTING_CUSTOMER_GATEWAY_ID ExistingVpnGatewayId:EXISTING_VPN_GATEWAY_ID
+    CustomerGatewayIp:CUSTOMER_GATEWAY_IP CustomerBgpAsn:CUSTOMER_BGP_ASN AmazonSideAsn:AMAZON_SIDE_ASN
+    EnableBgp:ENABLE_BGP CustomerNetworkCidrs:CUSTOMER_NETWORK_CIDRS
+    Tunnel1InsideCidr:TUNNEL1_INSIDE_CIDR Tunnel2InsideCidr:TUNNEL2_INSIDE_CIDR
+    Tunnel1Psk:TUNNEL1_PSK Tunnel2Psk:TUNNEL2_PSK
+    BusinessUnit:BUSINESS_UNIT SpendEnv:SPEND_ENV ProductLine:PRODUCT_LINE
+    AdditionalTagKey1:ADDITIONAL_TAG_KEY1 AdditionalTagValue1:ADDITIONAL_TAG_VALUE1
+    AdditionalTagKey2:ADDITIONAL_TAG_KEY2 AdditionalTagValue2:ADDITIONAL_TAG_VALUE2"
+  local pair yaml_key var_name value
+  for pair in $mapping; do
+    yaml_key="${pair%%:*}"
+    var_name="${pair##*:}"
+    if [[ -z "${!var_name}" ]]; then
+      value=$(yq ".${yaml_key} // \"\"" "$PARAMS_FILE") || gitops_s2svpn_help "Unable to parse ${PARAMS_FILE}"
+      export "${var_name}=${value}"
+    fi
+  done
+
+  if [[ -z "$CLUSTERS_JSON" ]]; then
+    CLUSTERS_JSON=$(yq -o=json '.Clusters // []' "$PARAMS_FILE") || gitops_s2svpn_help "Unable to parse Clusters in ${PARAMS_FILE}"
+    export CLUSTERS_JSON
+  fi
+}
+
+# Build the Clusters list. Source priority: CLUSTERS_JSON / params file, then the
+# legacy single-app flags (wrapped into a one-cluster / one-instance / one-app list).
+# The result is normalised (defaults filled in) and stored in CLUSTERS_JSON.
+function gitops_s2svpn_build_clusters() {
+  if [[ -z "$CLUSTERS_JSON" || "$(echo "$CLUSTERS_JSON" | jq 'length' 2>/dev/null)" == "0" ]]; then
+    if [[ -n "$CLUSTER_KEY" || -n "$NLB_ARN" || -n "$DB2_NAME" ]]; then
+      CLUSTERS_JSON=$(jq -n \
+        --arg ck "$CLUSTER_KEY" --arg nlb "$NLB_ARN" --arg vpc "$PROVIDER_VPC_ID" \
+        --arg sg "$PROVIDER_SECURITY_GROUP_ID" --arg svc "$ENDPOINT_SERVICE_NAME" \
+        --arg cidr "$ADDITIONAL_INGRESS_CIDRS" --arg ak "$APP_KEY" --arg dn "$DB2_NAME" \
+        --arg dt "${DB2_TYPE:-RDSDB2}" --arg lp "${DB2_LISTENER_PORT:-25055}" --arg tp "$DB2_TARGET_PORT" '
+        [{ClusterKey: $ck, NlbArn: $nlb, ProviderVpcId: $vpc, ProviderSecurityGroupId: $sg,
+          EndpointServiceName: $svc, AdditionalIngressCidrs: $cidr,
+          Instances: [{InstanceId: "", Apps: [
+            {AppKey: $ak, AppName: "", Db2Type: $dt, Db2Name: $dn,
+             Db2ListenerPort: ($lp | tonumber),
+             Db2TargetPort: (if $tp == "" then null else ($tp | tonumber) end), TargetMode: ""}]}]}]')
+    fi
+  fi
+  [[ -z "$CLUSTERS_JSON" ]] && CLUSTERS_JSON="[]"
+
+  # Normalise: fill optional fields / port defaults
+  CLUSTERS_JSON=$(echo "$CLUSTERS_JSON" | jq -c '
+    map(
+      .ProviderSecurityGroupId //= "" | .AdditionalIngressCidrs //= "" | .Instances //= [] |
+      .Instances |= map(
+        .InstanceId //= "" | .Apps //= [] |
+        .Apps |= map(
+          .AppName //= "" | .TargetMode //= "" | .Db2Type //= "RDSDB2" |
+          .Db2TargetPort //= (if .Db2Type == "RDSDB2" then 50001 else .Db2ListenerPort end)
+        )
+      )
+    )') || gitops_s2svpn_help "CLUSTERS_JSON is not valid JSON / not a list of clusters"
+  export CLUSTERS_JSON
+}
+
+function gitops_s2svpn_validate() {
   [[ -z "$CUSTOMER_ID" ]]           && gitops_s2svpn_help "CUSTOMER_ID is not set"
   [[ -z "$CUSTOMER_NAME" ]]         && gitops_s2svpn_help "CUSTOMER_NAME is not set"
   [[ -z "$ACCOUNT_NAME" ]]          && gitops_s2svpn_help "ACCOUNT_NAME is not set"
@@ -123,22 +215,54 @@ function gitops_s2svpn_noninteractive() {
   [[ -z "$VPC_CIDR" ]]              && gitops_s2svpn_help "VPC_CIDR is not set"
   [[ -z "$SUBNET_CIDR" ]]           && gitops_s2svpn_help "SUBNET_CIDR is not set"
   [[ -z "$CUSTOMER_GATEWAY_IP" ]]   && gitops_s2svpn_help "CUSTOMER_GATEWAY_IP is not set"
-  [[ -z "$NLB_ARN" ]]               && gitops_s2svpn_help "NLB_ARN is not set"
-  [[ -z "$PROVIDER_VPC_ID" ]]       && gitops_s2svpn_help "PROVIDER_VPC_ID is not set"
-  [[ -z "$ENDPOINT_SERVICE_NAME" ]] && gitops_s2svpn_help "ENDPOINT_SERVICE_NAME is not set"
-  [[ -z "$DB2_NAME" ]]              && gitops_s2svpn_help "DB2_NAME is not set"
+
+  local errors
+  errors=$(echo "$CLUSTERS_JSON" | jq -r '
+    ( if length == 0 then "Clusters must contain at least one cluster" else empty end),
+    ( .[] | select((.ClusterKey // "") == "") | "a cluster is missing ClusterKey" ),
+    ( .[] | . as $c | ("NlbArn","ProviderVpcId","EndpointServiceName") as $f
+        | select(($c[$f] // "") == "") | "cluster \($c.ClusterKey // "?"): \($f) is required" ),
+    ( .[] | . as $c | select(($c.Instances | length) == 0) | "cluster \($c.ClusterKey // "?"): has no Instances" ),
+    ( .[] | . as $c | $c.Instances[] | select((.Apps | length) == 0)
+        | "cluster \($c.ClusterKey // "?"): instance \(.InstanceId // "?") has no Apps" ),
+    ( .[] | . as $c | $c.Instances[].Apps[] | . as $a | ("AppKey","Db2Name","Db2ListenerPort") as $f
+        | select(($a[$f] // "") == "") | "cluster \($c.ClusterKey // "?"): app \($a.AppKey // "?") is missing \($f)" ),
+    ( .[] | . as $c | $c.Instances[].Apps[]
+        | select(.Db2Type != "RDSDB2" and .Db2Type != "INCLUSTERDB2")
+        | "cluster \($c.ClusterKey // "?"): app \(.AppKey // "?") has invalid Db2Type \(.Db2Type) (use RDSDB2 or INCLUSTERDB2)" ),
+    ( [.[].ClusterKey] | group_by(.)[] | select(length > 1) | "duplicate ClusterKey \(.[0])" ),
+    ( [.[] | .ClusterKey as $k | .Instances[].Apps[] | $k + "/" + .AppKey] | group_by(.)[] | select(length > 1)
+        | "duplicate AppKey within cluster: \(.[0])" ),
+    ( [.[] | .ClusterKey as $k | .Instances[].Apps[] | {k: $k, a: .AppKey, p: .Db2ListenerPort}]
+        | group_by(.p)[] | select(length > 1)
+        | "Db2ListenerPort \(.[0].p) is used by more than one app (\([.[] | .k + "/" + .a] | join(", "))); all apps share one consumer security group" )
+  ' 2>&1) || gitops_s2svpn_help "Unable to validate Clusters: ${errors}"
+
+  if [[ -n "$errors" ]]; then
+    echo_warning "Invalid Clusters configuration:"
+    echo "$errors" | sed 's/^/  - /'
+    gitops_s2svpn_help "Fix the Clusters list and retry"
+  fi
 }
 
 function gitops_s2svpn() {
   # Take the first parameter off (it will be "gitops-s2svpn")
   shift
   gitops_s2svpn_noninteractive "$@"
+  gitops_s2svpn_load_params_file
+  gitops_s2svpn_build_clusters
+  gitops_s2svpn_validate
 
   # ── AWS authentication ────────────────────────────────────────────────────────
   # Credentials arrive as SM_AWS_ACCESS_KEY_ID / SM_AWS_SECRET_ACCESS_KEY via
   # the secure-properties Secret (injected by stepTemplate.envFrom in the Task).
   # SM_AWS_REGION is required by sm_login; fall back to the AWS_REGION param.
   SM_AWS_REGION="${SM_AWS_REGION:-${AWS_REGION}}"
+  # sm_login is a no-op unless AVP_TYPE=aws; this Task does not set it.
+  AVP_TYPE="${AVP_TYPE:-aws}"
+  # Env-var credentials take precedence over `aws configure set` values, so drop
+  # any stale ones to make sure the SM_AWS_* credentials written by sm_login are used.
+  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE
   sm_login
 
   # ── Defaults for optional params ─────────────────────────────────────────────
@@ -152,13 +276,6 @@ function gitops_s2svpn() {
   TUNNEL2_INSIDE_CIDR="${TUNNEL2_INSIDE_CIDR:-}"
   TUNNEL1_PSK="${TUNNEL1_PSK:-}"
   TUNNEL2_PSK="${TUNNEL2_PSK:-}"
-  DB2_TYPE="${DB2_TYPE:-RDSDB2}"
-  DB2_LISTENER_PORT="${DB2_LISTENER_PORT:-25055}"
-  DB2_TARGET_PORT="${DB2_TARGET_PORT:-50001}"
-  CLUSTER_KEY="${CLUSTER_KEY:-}"
-  APP_KEY="${APP_KEY:-}"
-  PROVIDER_SECURITY_GROUP_ID="${PROVIDER_SECURITY_GROUP_ID:-}"
-  ADDITIONAL_INGRESS_CIDRS="${ADDITIONAL_INGRESS_CIDRS:-}"
   BUSINESS_UNIT="${BUSINESS_UNIT:-ssw}"
   SPEND_ENV="${SPEND_ENV:-prod}"
   PRODUCT_LINE="${PRODUCT_LINE:-mas}"
@@ -202,31 +319,52 @@ function gitops_s2svpn() {
   echo "  TUNNEL2_INSIDE_CIDR       : ${TUNNEL2_INSIDE_CIDR:-<cfn default>}"
 
   echo
-  echo_h2 "DB2 Access Endpoint"
-  echo "  DB2_TYPE                  : ${DB2_TYPE}"
-  echo "  DB2_LISTENER_PORT         : ${DB2_LISTENER_PORT}"
-  echo "  DB2_TARGET_PORT           : ${DB2_TARGET_PORT}"
-  echo "  DB2_NAME                  : ${DB2_NAME}"
-  echo "  CLUSTER_KEY               : ${CLUSTER_KEY}"
-  echo "  APP_KEY                   : ${APP_KEY}"
-  echo "  NLB_ARN                   : ${NLB_ARN}"
-  echo "  PROVIDER_VPC_ID           : ${PROVIDER_VPC_ID}"
-  echo "  PROVIDER_SECURITY_GROUP_ID: ${PROVIDER_SECURITY_GROUP_ID}"
-  echo "  ENDPOINT_SERVICE_NAME     : ${ENDPOINT_SERVICE_NAME}"
-  echo "  ADDITIONAL_INGRESS_CIDRS  : ${ADDITIONAL_INGRESS_CIDRS}"
+  echo_h2 "DB2 Access Endpoints"
+  echo "$CLUSTERS_JSON" | jq -r '
+    .[] | "  Cluster \(.ClusterKey)",
+          "    NLB_ARN                 : \(.NlbArn)",
+          "    PROVIDER_VPC_ID         : \(.ProviderVpcId)",
+          "    PROVIDER_SG_ID          : \(.ProviderSecurityGroupId)",
+          "    ENDPOINT_SERVICE_NAME   : \(.EndpointServiceName)",
+          "    ADDITIONAL_INGRESS_CIDRS: \(.AdditionalIngressCidrs)",
+          ( .Instances[] | "    Instance \(.InstanceId)",
+              ( .Apps[] | "      App \(.AppKey) [\(.Db2Type)] \(.Db2Name)  listener=\(.Db2ListenerPort) target=\(.Db2TargetPort)" ) )'
 
   echo
   echo_h2 "CloudFormation Stack"
   echo "  STACK_NAME                : ${STACK_NAME}"
-  echo "  TEMPLATE                  : ${S2SVPN_CFN_TEMPLATE}"
+  echo "  BASE TEMPLATE             : ${S2SVPN_CFN_TEMPLATE}"
+  echo "  PHASE 2 TEMPLATE          : ${S2SVPN_CFN_PHASE2_TEMPLATE}"
 
-  # ── Verify template exists ───────────────────────────────────────────────────
+  # ── Verify templates exist ───────────────────────────────────────────────────
   [[ ! -f "${S2SVPN_CFN_TEMPLATE}" ]] && echo_warning "CloudFormation template not found: ${S2SVPN_CFN_TEMPLATE}" && exit 1
+  [[ ! -f "${S2SVPN_CFN_PHASE2_TEMPLATE}" ]] && echo_warning "CloudFormation phase 2 template not found: ${S2SVPN_CFN_PHASE2_TEMPLATE}" && exit 1
+
+  # ── Generate the final template: base + one Phase 2 block per cluster/app ─────
+  S2SVPN_TMP_DIR=$(mktemp -d)
+  trap 'rm -rf "${S2SVPN_TMP_DIR}"' EXIT
+  jq -n --arg id "$CUSTOMER_ID" --argjson clusters "$CLUSTERS_JSON" '{CustomerId: $id, Clusters: $clusters}' > "${S2SVPN_TMP_DIR}/phase2-data.json"
+  jinjanate --quiet --undefined "${S2SVPN_CFN_PHASE2_TEMPLATE}" "${S2SVPN_TMP_DIR}/phase2-data.json" -o "${S2SVPN_TMP_DIR}/phase2.yaml" \
+    || { echo_warning "Failed to render ${S2SVPN_CFN_PHASE2_TEMPLATE}"; exit 1; }
+  # Deep-merge (Resources + Outputs) and strip comments to stay under the template size limit
+  yq eval-all '. as $item ireduce ({}; . * $item)' "${S2SVPN_CFN_TEMPLATE}" "${S2SVPN_TMP_DIR}/phase2.yaml" \
+    | yq '... comments=""' > "${S2SVPN_TMP_DIR}/s2s-vpn-merged.yaml" \
+    || { echo_warning "Failed to merge CloudFormation templates"; exit 1; }
+  S2SVPN_FINAL_TEMPLATE="${S2SVPN_TMP_DIR}/s2s-vpn-merged.yaml"
+  TEMPLATE_BYTES=$(wc -c < "${S2SVPN_FINAL_TEMPLATE}" | tr -d ' ')
+  echo "  FINAL TEMPLATE            : ${S2SVPN_FINAL_TEMPLATE} (${TEMPLATE_BYTES} bytes)"
+  if [[ ${TEMPLATE_BYTES} -gt ${S2SVPN_CFN_MAX_TEMPLATE_BYTES} ]]; then
+    echo_warning "Generated template is ${TEMPLATE_BYTES} bytes, over the ${S2SVPN_CFN_MAX_TEMPLATE_BYTES} byte CloudFormation limit for inline templates."
+    echo_warning "Reduce the number of apps per stack."
+    exit 1
+  fi
 
   # ── Build parameter arrays ───────────────────────────────────────────────────
   # DEPLOY_PARAMS: Key=Value format for `aws cloudformation deploy --parameter-overrides`
   # STACK_PARAMS:  ParameterKey=K,ParameterValue=V format for create-stack / update-stack
   #                Commas in values escaped with \, to prevent AWS CLI list-splitting.
+  # Cluster / instance / app values are baked into the generated template, so they
+  # are not stack parameters.
 
   DEPLOY_PARAMS=(
     "CustomerId=${CUSTOMER_ID}"
@@ -246,17 +384,6 @@ function gitops_s2svpn() {
     "Tunnel2InsideCidr=${TUNNEL2_INSIDE_CIDR}"
     "Tunnel1Psk=${TUNNEL1_PSK}"
     "Tunnel2Psk=${TUNNEL2_PSK}"
-    "Db2Type=${DB2_TYPE}"
-    "Db2ListenerPort=${DB2_LISTENER_PORT}"
-    "Db2TargetPort=${DB2_TARGET_PORT}"
-    "Db2Name=${DB2_NAME}"
-    "ClusterKey=${CLUSTER_KEY}"
-    "AppKey=${APP_KEY}"
-    "NlbArn=${NLB_ARN}"
-    "ProviderVpcId=${PROVIDER_VPC_ID}"
-    "ProviderSecurityGroupId=${PROVIDER_SECURITY_GROUP_ID}"
-    "EndpointServiceName=${ENDPOINT_SERVICE_NAME}"
-    "AdditionalIngressCidrs=${ADDITIONAL_INGRESS_CIDRS}"
     "BusinessUnit=${BUSINESS_UNIT}"
     "SpendEnv=${SPEND_ENV}"
     "ProductLine=${PRODUCT_LINE}"
@@ -284,17 +411,6 @@ function gitops_s2svpn() {
     "ParameterKey=Tunnel2InsideCidr,ParameterValue=${TUNNEL2_INSIDE_CIDR}"
     "ParameterKey=Tunnel1Psk,ParameterValue=${TUNNEL1_PSK}"
     "ParameterKey=Tunnel2Psk,ParameterValue=${TUNNEL2_PSK}"
-    "ParameterKey=Db2Type,ParameterValue=${DB2_TYPE}"
-    "ParameterKey=Db2ListenerPort,ParameterValue=${DB2_LISTENER_PORT}"
-    "ParameterKey=Db2TargetPort,ParameterValue=${DB2_TARGET_PORT}"
-    "ParameterKey=Db2Name,ParameterValue=${DB2_NAME}"
-    "ParameterKey=ClusterKey,ParameterValue=${CLUSTER_KEY}"
-    "ParameterKey=AppKey,ParameterValue=${APP_KEY}"
-    "ParameterKey=NlbArn,ParameterValue=${NLB_ARN}"
-    "ParameterKey=ProviderVpcId,ParameterValue=${PROVIDER_VPC_ID}"
-    "ParameterKey=ProviderSecurityGroupId,ParameterValue=${PROVIDER_SECURITY_GROUP_ID}"
-    "ParameterKey=EndpointServiceName,ParameterValue=${ENDPOINT_SERVICE_NAME}"
-    "ParameterKey=AdditionalIngressCidrs,ParameterValue=${ADDITIONAL_INGRESS_CIDRS}"
     "ParameterKey=BusinessUnit,ParameterValue=${BUSINESS_UNIT}"
     "ParameterKey=SpendEnv,ParameterValue=${SPEND_ENV}"
     "ParameterKey=ProductLine,ParameterValue=${PRODUCT_LINE}"
@@ -322,7 +438,7 @@ function gitops_s2svpn() {
   echo_h2 "Running CloudFormation Plan (--no-execute-changeset)"
   aws cloudformation deploy \
     --stack-name "${STACK_NAME}" \
-    --template-file "${S2SVPN_CFN_TEMPLATE}" \
+    --template-file "${S2SVPN_FINAL_TEMPLATE}" \
     --parameter-overrides "${DEPLOY_PARAMS[@]}" \
     --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
     --no-execute-changeset \
@@ -352,7 +468,7 @@ function gitops_s2svpn() {
 
     aws cloudformation create-stack \
       --stack-name "${STACK_NAME}" \
-      --template-body "file://${S2SVPN_CFN_TEMPLATE}" \
+      --template-body "file://${S2SVPN_FINAL_TEMPLATE}" \
       --parameters "${STACK_PARAMS[@]}" \
       --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
       --region "${AWS_REGION}" \
@@ -389,7 +505,7 @@ function gitops_s2svpn() {
 
     UPDATE_ERR=$(aws cloudformation update-stack \
       --stack-name "${STACK_NAME}" \
-      --template-body "file://${S2SVPN_CFN_TEMPLATE}" \
+      --template-body "file://${S2SVPN_FINAL_TEMPLATE}" \
       --parameters "${STACK_PARAMS[@]}" \
       --capabilities CAPABILITY_IAM CAPABILITY_NAMED_IAM \
       --region "${AWS_REGION}" \
