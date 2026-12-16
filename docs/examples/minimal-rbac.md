@@ -3,7 +3,7 @@ Minimal RBAC for MAS
 
 Disclaimer
 -------------------------------------------------------------------------------
-Minimal RBAC support is being expanded to cover more MAS CLI operations. This page documents minimal RBAC for `mas install` and `mas upgrade`; guidance for update will be added as that work is completed:
+Minimal RBAC support is being expanded to cover more MAS CLI operations. This page documents minimal RBAC for `mas install`, `mas upgrade`, and `mas must-gather`; guidance for update will be added as that work is completed:
 
 - [#1472 Create minimal RBAC for update](https://github.com/ibm-mas/cli/issues/1472) — in progress
 
@@ -137,6 +137,32 @@ mas upgrade \
   --mas-channel 9.2.x \
   --accept-license \
   --service-account mas-{{mas_instance_id}}-upgrade-pipeline
+```
+
+Must-Gather
+-------------------------------------------------------------------------------
+The minimal permissions required to run `mas must-gather` are captured in [/rbac/must-gather](https://github.com/ibm-mas/cli/tree/master/rbac/must-gather).
+
+When applied, a service account and long-lived token secret are created in the `mas-{{mas_instance_id}}-pipelines` namespace:
+
+- `mas-{{mas_instance_id}}-must-gather-user` — use this account to run `mas must-gather`.
+
+### Use `mas setup-rbac` for must-gather
+
+Run `mas setup-rbac` with `--action must-gather` as a cluster administrator:
+
+```bash
+oc login --token <cluster-admin-token> --server https://myocp.net
+mas setup-rbac --mas-instance-id {{mas_instance_id}} --action must-gather
+```
+
+After RBAC is prepared, log in as the must-gather user service account and run `mas must-gather`:
+
+```bash
+MUST_GATHER_TOKEN=$(oc -n mas-{{mas_instance_id}}-pipelines get secret mas-{{mas_instance_id}}-must-gather-token -o jsonpath="{.data.token}" | base64 -d)
+oc login --token $MUST_GATHER_TOKEN --server https://myocp.net
+
+mas must-gather --mas-instance-ids {{mas_instance_id}}
 ```
 
 Tip

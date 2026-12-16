@@ -1,0 +1,11 @@
+resources:
+  # Namespaces
+  - namespaces.yaml
+  # Must-Gather User & RBAC
+  - user/serviceaccount.yaml
+  - user/clusterrole.yaml
+  - user/mas-x-core.yaml
+  - user/mas-x-app.yaml
+  - user/mas-x-pipelines.yaml
+  - user/openshift-marketplace.yaml
+  - user/openshift-operators.yaml

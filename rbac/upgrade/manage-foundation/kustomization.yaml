@@ -6,5 +6,6 @@ resources:
   # Upgrade Pipeline RBAC
   - pipeline/clusterrole.yaml
   - pipeline/db2u.yaml
+  - pipeline/kube-system.yaml
   - pipeline/mas-x-core.yaml
   - pipeline/mas-x-manage.yaml
