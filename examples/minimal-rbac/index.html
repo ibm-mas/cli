@@ -406,6 +406,8 @@
     
       <cds-select-item value="#install">Install</cds-select-item>
     
+      <cds-select-item value="#upgrade">Upgrade</cds-select-item>
+    
       <cds-select-item value="#tip">Tip</cds-select-item>
     
     </cds-select>
@@ -418,10 +420,9 @@
             
             <h1 id="minimal-rbac-for-mas">Minimal RBAC for MAS<a class="headerlink" href="#minimal-rbac-for-mas" title="Permanent link">¶</a></h1>
 <h2 id="disclaimer">Disclaimer<a class="headerlink" href="#disclaimer" title="Permanent link">¶</a></h2>
-<p>Minimal RBAC support is being expanded to cover more MAS CLI operations. This page currently documents minimal RBAC for <code>mas install</code>; guidance for update and upgrade will be added as that work is completed:</p>
+<p>Minimal RBAC support is being expanded to cover more MAS CLI operations. This page documents minimal RBAC for <code>mas install</code> and <code>mas upgrade</code>; guidance for update will be added as that work is completed:</p>
 <ul>
 <li><a href="https://github.com/ibm-mas/cli/issues/1472">#1472 Create minimal RBAC for update</a> — in progress</li>
-<li><a href="https://github.com/ibm-mas/cli/issues/1473">#1473 Create minimal RBAC for upgrade</a> — in progress</li>
 </ul>
 <h2 id="introduction">Introduction<a class="headerlink" href="#introduction" title="Permanent link">¶</a></h2>
 <p>By default the MAS CLI is expected to be ran with the <strong>cluster-admin</strong> ClusterRole, and the pipelines it launches will run under an automatically created service account that is granted the same ClusterRole.</p>
@@ -497,6 +498,30 @@ docker run -ti --rm -v ~:/mnt/home --pull always quay.io/ibmmas/cli:24.1.0 bash 
     --accept-license --no-confirm --service-account mas-${MAS_INSTANCE_ID}-install-pipeline
   "
 </code></pre>
+<h2 id="upgrade">Upgrade<a class="headerlink" href="#upgrade" title="Permanent link">¶</a></h2>
+<p>The minimal permissions required to run <code>mas upgrade</code> are captured in <a href="https://github.com/ibm-mas/cli/tree/master/rbac/upgrade">/rbac/upgrade</a> under separate <strong>user</strong> and <strong>pipeline</strong> folders.</p>
+<p>When applied, two service accounts are created in the <code>mas-{{mas_instance_id}}-pipelines</code> namespace:</p>
+<ul>
+<li><code>mas-{{mas_instance_id}}-upgrade-user</code> — use this account to run <code>mas upgrade</code>.</li>
+<li><code>mas-{{mas_instance_id}}-upgrade-pipeline</code> — used by the upgrade pipeline; pass it to <code>mas upgrade</code> with <code>--service-account</code>.</li>
+</ul>
+<p>All <strong>Roles</strong>, <strong>RoleBindings</strong>, <strong>ClusterRoles</strong>, and <strong>ClusterRoleBindings</strong> are prefixed <code>mas:{{mas_instance_id}}:upgrade-pipeline</code> or <code>mas:{{mas_instance_id}}:upgrade-user</code>.</p>
+<h3 id="use-mas-setup-rbac-for-upgrade">Use <code>mas setup-rbac</code> for upgrade<a class="headerlink" href="#use-mas-setup-rbac-for-upgrade" title="Permanent link">¶</a></h3>
+<p>Run <code>mas setup-rbac</code> with <code>--action upgrade</code> as a cluster administrator:</p>
+<pre><code class="language-bash">oc login --token &lt;cluster-admin-token&gt; --server https://myocp.net
+mas setup-rbac --mas-instance-id {{mas_instance_id}} --action upgrade
+</code></pre>
+<p>When upgrading an existing MAS 9.0.x instance where Manage is not installed, <code>mas setup-rbac --action upgrade</code> automatically detects this and applies the additional Manage Foundation RBAC required during the upgrade path.</p>
+<p>After RBAC is prepared, log in as the upgrade user service account and run <code>mas upgrade</code>:</p>
+<pre><code class="language-bash">UPGRADE_TOKEN=$(oc -n mas-{{mas_instance_id}}-pipelines get secret mas-{{mas_instance_id}}-upgrade-token -o jsonpath="{.data.token}" | base64 -d)
+oc login --token $UPGRADE_TOKEN --server https://myocp.net
+
+mas upgrade \
+  --mas-instance-id {{mas_instance_id}} \
+  --mas-channel 9.2.x \
+  --accept-license \
+  --service-account mas-{{mas_instance_id}}-upgrade-pipeline
+</code></pre>
 <h2 id="tip">Tip<a class="headerlink" href="#tip" title="Permanent link">¶</a></h2>
 <p>You can view the effective permissions of the MAS service accounts in specific namespaces using <code>oc auth</code> as below:</p>
 <pre><code class="language-bash">oc auth can-i --list --as=system:serviceaccount:mas-${MAS_INSTANCE_ID}-pipelines:mas-${MAS_INSTANCE_ID}-install-pipeline -n openshift-marketplace
@@ -567,6 +592,18 @@ oc auth can-i --list --as=system:serviceaccount:mas-${MAS_INSTANCE_ID}-pipelines
                       <li class="md-toc__item">
                         <a href="#apply-the-rbac-manifests-manually" class="md-toc__link" data-md-level="2">
                           Apply the RBAC manifests manually
+                        </a>
+                      </li>
+                  </ul>
+              </li>
+              <li class="md-toc__item">
+                <a href="#upgrade" class="md-toc__link" data-md-level="1">
+                  Upgrade
+                </a>
+                  <ul class="md-toc__list">
+                      <li class="md-toc__item">
+                        <a href="#use-mas-setup-rbac-for-upgrade" class="md-toc__link" data-md-level="2">
+                          Use mas setup-rbac for upgrade
                         </a>
                       </li>
                   </ul>

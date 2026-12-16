@@ -521,6 +521,12 @@
       <td>-</td>
       <td>Seconds to wait for each individual OLM install plan approval when the cluster uses manual approval (default 7200 = 2 hours). The approval mode itself is not chosen here: it is detected from the instance's subscriptions. Can also be set via the OLM_APPROVAL_TIMEOUT environment variable</td>
     </tr>
+    <tr>
+      <td><code>--service-account</code></td>
+      <td><code>string</code></td>
+      <td>-</td>
+      <td>Custom service account for the upgrade pipeline (disables default 'pipeline' service account RBAC creation)</td>
+    </tr>
   </tbody>
 </table>
 
