@@ -1345,8 +1345,10 @@ spec:
     # Backup Step
     # -------------------------------------------------------------------------
     # Run mas backup after all day-2 operations and before the uninstall step.
-    # mas backup is synchronous: the task blocks until the backup Tekton pipeline
-    # completes. Approximate duration: 45 minutes. Pipeline fails on error.
+    # mas backup is asynchronous: it only submits the mas-backup PipelineRun and
+    # returns, so we must wait on the sync-backup configmap (set by the finally
+    # section of the mas-backup pipeline) before moving on to the uninstall.
+    # Approximate duration: 45 minutes.
     - name: start-backup
       timeout: "0"
       taskRef:
@@ -1366,6 +1368,25 @@ spec:
       runAfter:
         - finalizer
 
+    - name: waitfor-backup
+      timeout: "0"
+      taskRef:
+        kind: Task
+        name: mas-devops-wait-for-configmap-v2
+      params:
+        - name: image_pull_policy
+          value: $(params.image_pull_policy)
+        - name: configmap_name
+          value: sync-backup
+        - name: configmap_target_value
+          value: Completed,Succeeded,Failed
+      when:
+        - input: $(params.sync_with_backup)
+          operator: in
+          values: ["true", "True"]
+      runAfter:
+        - start-backup
+
     - name: start-uninstall
       timeout: "0"
       taskRef:
@@ -1381,7 +1402,7 @@ spec:
           operator: in
           values: ["true", "True"]
       runAfter:
-        - start-backup
+        - waitfor-backup
 
     - name: waitfor-uninstall
       timeout: "0"
