@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 CONTAINER_RBAC_BASE_DIR = "/opt/app-root/src/rbac"
 CONTAINER_INSTALL_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/install"
 CONTAINER_UPGRADE_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/upgrade"
+CONTAINER_UNINSTALL_RBAC_DIR = f"{CONTAINER_RBAC_BASE_DIR}/uninstall"
 
 # Disable warnings when users are connecting to OCP clusters with self-signed certificates
 urllib3.disable_warnings()
@@ -293,6 +294,7 @@ class BaseApp(PrintMixin, PromptMixin):
         containerDirMap = {
             "install": CONTAINER_INSTALL_RBAC_DIR,
             "upgrade": CONTAINER_UPGRADE_RBAC_DIR,
+            "uninstall": CONTAINER_UNINSTALL_RBAC_DIR,
         }
         containerDir = containerDirMap.get(action, path.join(CONTAINER_RBAC_BASE_DIR, action))
         candidates = [path.join(self.cliRootDir, "rbac", action), containerDir]
