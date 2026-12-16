@@ -44,8 +44,10 @@ ibm_aiservice_tenant:
 
   # watsonx
   aiservice_watsonxai_url: "{{ AISERVICE_WATSONXAI_URL }}"
+{% if AISERVICE_WATSONXAI_PROJECT_ID is defined and AISERVICE_WATSONXAI_PROJECT_ID != '' %}
   aiservice_watsonxai_project_id: "<path:{{ SECRETS_PATH }}:{{ AISERVICE_WATSONXAI_PROJECT_ID }}>"
-  aiservice_watsonxai_apikey: "<path:{{ SECRETS_PATH }}:{{ SECRET_KEY_WATSONXAI_APIKEY }}>"
+{% endif %}
+  aiservice_watsonxai_apikey: "{{ LLM_PROVIDER_API_KEY_SECRET_PATH }}" # pragma: allowlist secret
   aiservice_watsonxai_on_prem: "{{ AISERVICE_WATSONXAI_ON_PREM }}"
 {% if SECRET_KEY_WATSONXAI_CA_CRT is defined and SECRET_KEY_WATSONXAI_CA_CRT != '' %}
   aiservice_watsonxai_ca_crt: "<path:{{ SECRETS_PATH }}:{{ SECRET_KEY_WATSONXAI_CA_CRT }}>"

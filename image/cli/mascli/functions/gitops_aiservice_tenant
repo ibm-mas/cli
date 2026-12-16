@@ -60,10 +60,11 @@ Watsonx :
 --aiservice-watsonx-version ${COLOR_YELLOW}AISERVICE_WATSONX_VERSION${TEXT_RESET}                      Version of Watsonx.ai being used
 --aiservice-watsonx-username ${COLOR_YELLOW}AISERVICE_WATSONX_USERNAME${TEXT_RESET}                    Username for Watsonx.ai access
 
-LLM:
+LLM :
 --llm-model-id ${COLOR_YELLOW}LLM_MODEL_ID${TEXT_RESET}                                                Model ID for the generic LLM provider
 --llm-api-format ${COLOR_YELLOW}LLM_API_FORMAT${TEXT_RESET}                                            API format used by the generic LLM provider
 --llm-provider ${COLOR_YELLOW}LLM_PROVIDER${TEXT_RESET}                                                Generic LLM provider name
+--llm-api-key ${COLOR_YELLOW}LLM_API_KEY${TEXT_RESET}                                                  API key for the LLM provider
 
 Storage :
 --aiservice-storage-provider ${COLOR_YELLOW}AISERVICE_STORAGE_PROVIDER${TEXT_RESET}                    The storage provider used by AI Service (e.g., S3, MinIO)
@@ -250,6 +251,9 @@ function gitops_aiservice_tenant_noninteractive() {
       --llm-provider)
         export LLM_PROVIDER=$1 && shift
         ;;
+      --llm-api-key)
+        export LLM_API_KEY=$1 && shift
+        ;;
       --aiservice-operator-log-level)
         export AISERVICE_OPERATOR_LOG_LEVEL=$1 && shift
         ;;
@@ -361,8 +365,11 @@ function gitops_aiservice_tenant_noninteractive() {
 
   if [[ "${IS_GITOPS_FVT_ENV}" != "true" ]]; then
     # -- Watsonx
-    [[ -z "$AISERVICE_WATSONXAI_URL" ]] && gitops_aiservice_tenant_help "AISERVICE_WATSONXAI_URL is not set. Please specify the Watsonx.ai URL using --aiservice-watsonxai-url."
-    [[ -z "$AISERVICE_WATSONX_FULL" ]] && gitops_aiservice_tenant_help "AISERVICE_WATSONX_FULL is not set. Please specify the full Watsonx.ai URL using --aiservice-watsonx-full."
+    if [[ "$LLM_PROVIDER" == "watsonx" ]]; then
+      [[ -z "$AISERVICE_WATSONXAI_URL" ]] && gitops_aiservice_tenant_help "AISERVICE_WATSONXAI_URL is not set. Please specify the Watsonx.ai URL using --aiservice-watsonxai-url."
+      [[ -z "$AISERVICE_WATSONX_FULL" ]] && gitops_aiservice_tenant_help "AISERVICE_WATSONX_FULL is not set. Please specify the full Watsonx.ai URL using --aiservice-watsonx-full."
+    fi
+
     [[ -z "$AISERVICE_S3_ENDPOINT_URL" ]] && gitops_aiservice_tenant_help "AISERVICE_S3_ENDPOINT_URL is not set. Please specify the S3 endpoint URL using --aiservice-s3-endpoint-url."
     
     [[ -z "$AISERVICE_STORAGE_SSL" ]] && gitops_aiservice_tenant_help "AISERVICE_STORAGE_SSL is not set. Please specify whether SSL is enabled for STORAGE using --aiservice-storage-ssl."
@@ -370,6 +377,11 @@ function gitops_aiservice_tenant_noninteractive() {
   else
       echo "GitOps FVT Environment: Skipping watsonx verification (will be created by postSync job)"
   fi
+
+  # -- LLM Provider
+  [[ -z "$LLM_PROVIDER" ]] && gitops_aiservice_tenant_help "LLM_PROVIDER is not set. Please specify the LLM provider using --llm-provider."
+  [[ -z "$LLM_API_FORMAT" ]] && gitops_aiservice_tenant_help "LLM_API_FORMAT is not set. Please specify the LLM API format using --llm-api-format."
+  [[ -z "$LLM_MODEL_ID" ]] && gitops_aiservice_tenant_help "LLM_MODEL_ID is not set. Please specify the LLM model ID using --llm-model-id."
  }
 
 function gitops_aiservice_tenant() {
@@ -509,18 +521,37 @@ fi
     echo "RSL CA certificate key found and exported"
   fi
   
-  #watsonx
+  # WatsonX. Deprecated in favour of the generic LLM provider.
   WATSONX_SECRET="${ACCOUNT_ID}${SECRETS_KEY_SEPERATOR}${CLUSTER_ID}${SECRETS_KEY_SEPERATOR}${AISERVICE_INSTANCE_ID}${SECRETS_KEY_SEPERATOR}${TENANT_ID}${SECRETS_KEY_SEPERATOR}watsonx"
   export SECRET_KEY_WATSONXAI_APIKEY=${WATSONX_SECRET}#watsonxai_apikey
-  export AISERVICE_WATSONXAI_PROJECT_ID=${WATSONX_SECRET}#watsonxai_project_id
-  
-  # Check if watsonx secret contains watsonxai_ca_crt key and export if it has a value
-  WATSONXAI_CA_CRT_VALUE=$(sm_get_secret_value "$WATSONX_SECRET" "watsonxai_ca_crt")
-  if [[ -n "$WATSONXAI_CA_CRT_VALUE" && "$WATSONXAI_CA_CRT_VALUE" != "null" ]]; then
-    export SECRET_KEY_WATSONXAI_CA_CRT=${WATSONX_SECRET}#watsonxai_ca_crt
-    echo "Watsonx CA certificate key found and exported"
+  if [[ "${LLM_PROVIDER}" == "watsonx" ]]; then
+    export AISERVICE_WATSONXAI_PROJECT_ID=${WATSONX_SECRET}#watsonxai_project_id
+    
+    # Check if watsonx secret contains watsonxai_ca_crt key and export if it has a value
+    WATSONXAI_CA_CRT_VALUE=$(sm_get_secret_value "$WATSONX_SECRET" "watsonxai_ca_crt")
+    if [[ -n "$WATSONXAI_CA_CRT_VALUE" && "$WATSONXAI_CA_CRT_VALUE" != "null" ]]; then
+      export SECRET_KEY_WATSONXAI_CA_CRT=${WATSONX_SECRET}#watsonxai_ca_crt
+      echo "Watsonx CA certificate key found and exported"
+    fi
   fi
   
+  # Generic LLM provider. Note that the WatsonX API key field is currently re-used here from above.
+  # ----------------------------------------------------------------------------------------------
+  LLM_API_KEY_FIELD="${LLM_PROVIDER}_api_key"
+  LLM_PROVIDER_SECRET="${ACCOUNT_ID}${SECRETS_KEY_SEPERATOR}${CLUSTER_ID}${SECRETS_KEY_SEPERATOR}${AISERVICE_INSTANCE_ID}${SECRETS_KEY_SEPERATOR}${TENANT_ID}${SECRETS_KEY_SEPERATOR}llm_provider"
+  TAGS="[{\"Key\": \"source\", \"Value\": \"gitops_aiservice_tenant\"}, {\"Key\": \"account\", \"Value\": \"${ACCOUNT_ID}\"}, {\"Key\": \"cluster\", \"Value\": \"${CLUSTER_ID}\"}, {\"Key\": \"instance\", \"Value\": \"${AISERVICE_INSTANCE_ID}\"}, {\"Key\": \"tenant\", \"Value\": \"${TENANT_ID}\"}]"
+  if [[ -n "${LLM_API_KEY}" ]]; then
+    echo 'LLM API key provided => updating the key in Secrets Manager'
+    sm_update_secret ${LLM_PROVIDER_SECRET} "{\"${LLM_API_KEY_FIELD}\": \"${LLM_API_KEY}\"}" "${TAGS}"
+  fi
+  SECRET_KEY_LLM_API_KEY="${LLM_PROVIDER_SECRET}#${LLM_API_KEY_FIELD}"
+  if [[ "${LLM_PROVIDER}" == "watsonx" ]]; then
+    export LLM_PROVIDER_API_KEY_SECRET_PATH="<path:${SECRETS_PATH}:${SECRET_KEY_WATSONXAI_APIKEY}>"
+  else
+    sm_verify_secret_exists ${LLM_PROVIDER_SECRET} ${LLM_API_KEY_FIELD}
+    export LLM_PROVIDER_API_KEY_SECRET_PATH="<path:${SECRETS_PATH}:${SECRET_KEY_LLM_API_KEY}>"
+  fi
+ 
   # STORAGE
   export SECRET_KEY_STORAGE_HOST=${SECRETS_PREFIX}storage#sm_storage_host
   export SECRET_KEY_STORAGE_PORT=${SECRETS_PREFIX}storage#sm_storage_port
@@ -539,7 +570,9 @@ fi
     else
       sm_verify_secret_exists ${SLS_SECRETS_PREFIX}sls "registration_key,ca_b64,sls_url"
     fi
-    sm_verify_secret_exists ${WATSONX_SECRET} "watsonxai_apikey,watsonxai_project_id"
+    if [[ "${LLM_PROVIDER}" == "watsonx" ]]; then
+      sm_verify_secret_exists ${WATSONX_SECRET} "watsonxai_apikey,watsonxai_project_id"
+    fi
   else
       echo "GitOps FVT Environment: Skipping SLS secret verification (will be created by postSync job)"
   fi
