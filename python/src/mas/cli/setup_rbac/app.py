@@ -39,10 +39,12 @@ class SetupRBACApp(BaseApp):
         Determine the list of applications to scope RBAC resources for.
 
         For new installations ('install'), returns None so all application RBAC resources are created.
+        For 'uninstall', also returns None: the uninstall pipeline always works through every application, so RBAC is created
+        for all of them.
         For commands operating on existing instances ('upgrade', 'update', etc.), queries the cluster
         for installed applications to only apply RBAC for active namespaces.
         """
-        if action == "install":
+        if action in ("install", "uninstall"):
             return None
         return getInstalledApps(self.dynamicClient, instanceId)
 
@@ -203,6 +205,7 @@ class SetupRBACApp(BaseApp):
                 instanceId=instanceId,
                 installRBACDir=bundleDir,
                 apps=apps,
+                skipMissingNamespaces=(action == "uninstall"),
             )
             self._applySupplementalRBAC(
                 action=action,

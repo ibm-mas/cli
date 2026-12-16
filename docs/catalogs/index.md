@@ -19,6 +19,7 @@ The Red Hat Extended Update Support Add-on Term 1 offering is included with the 
 For more details refer to the [OCP lifecycle policy](https://access.redhat.com/support/policy/updates/openshift).  Also note that non-EUS release support expires before the extended support for the previous EUS release, for example extended support for OCP 4.18 expires on Feb 25, 2027, while standard support for OCP 4.17 expires on April 1, 2026.
 
 <cds-tabs trigger-content="Select an item" value="2026">
+  <cds-tab id="tab-2027" target="panel-2027" value="2027">2027 Catalogs</cds-tab>
   <cds-tab id="tab-2026" target="panel-2026" value="2026">2026 Catalogs</cds-tab>
   <cds-tab id="tab-2025" target="panel-2025" value="2025">2025 Catalogs</cds-tab>
   <cds-tab id="tab-2024" target="panel-2024" value="2024">2024 Catalogs</cds-tab>
@@ -27,6 +28,119 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
 </cds-tabs>
 
 <div class="tab-panel">
+  <div id="panel-2027" role="tabpanel" aria-labelledby="tab-2027" hidden>
+    <table>
+      <thead>
+        <tr>
+          <th style="min-width: 200px;">Catalog</th>
+          <th>Latest MAS Version</th>
+          <th>OCP</th>
+          <th>CPD</th>
+          <th>MongoDB</th>
+          <th>CLI</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="font-style: italic">v9-271230</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-271125</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-271028</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-270930</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-270826</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-270729</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-270624</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-270527</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-270429</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-270325</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-270225</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+        <tr>
+          <td style="font-style: italic">v9-270128</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">TBD</td>
+          <td style="font-style: italic">N/A</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
   <div id="panel-2026" role="tabpanel" aria-labelledby="tab-2026" hidden>
     <table>
       <thead>
