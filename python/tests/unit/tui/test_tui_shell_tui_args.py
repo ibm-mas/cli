@@ -47,7 +47,17 @@ class TestUnsupportedTuiFlags:
         """GIVEN the upgrade TUI path WHEN the flags the wizard honors are set THEN nothing is reported."""
         app = UpgradeApp()
         args = upgradeArgParser.parse_args(
-            ["--image-pull-policy", "Always", "--skip-pre-check", "--storage-class-rwo", "fast-rwo", "--olm-approval-timeout", "300"]
+            [
+                "--image-pull-policy",
+                "Always",
+                "--skip-pre-check",
+                "--storage-class-rwo",
+                "fast-rwo",
+                "--olm-approval-timeout",
+                "300",
+                "--service-account",
+                "my-sa",
+            ]
         )
         assert _unsupportedTuiFlags(app, upgradeArgParser, args) == []
 

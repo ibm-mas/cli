@@ -13,5 +13,5 @@
 Unlike the unit tests (which drive the business logic with the UI mocked
 away), pilot tests mount a real screen in a bare Textual app and interact
 with it through a live pilot — rendering, events, focus, and compose
-structure are all exercised. See .bob/plans/2026-11-15-tui-pilot-test-plan.md.
+structure are all exercised. See python/AGENTS.md for the conventions.
 """

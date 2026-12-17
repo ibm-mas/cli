@@ -2,8 +2,7 @@
 
 Guidance for AI coding agents (and humans) on how the MAS CLI test suite
 is organised and where new tests go. See `tests/README.md` for the user
-facing overview and `.bob/plans/2026-11-15-tui-pilot-test-plan.md` for the
-design rationale.
+facing overview.
 
 ## The three test categories
 

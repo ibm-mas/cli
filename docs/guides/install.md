@@ -353,7 +353,7 @@ The interactive install will guide you through a series of questioned designed t
       <ul>
         <li><strong>Interactive Mode:</strong> When installing MAS 9.2 or later, you will be prompted whether to install MCPI.</li>
         <li><strong>Non-Interactive Mode:</strong> Use the <code>--install-mcpi</code> flag to enable MCPI during installation. Note that <code>--install-mcpi</code> is only supported for MAS channel 9.2.x and later.</li>
-        <li><strong>Post-Installation:</strong> MCPI can also be configured on an existing MAS 9.2+ instance at any time using the <code>mas configure-mcpi</code> command (see <a href="../commands/configure-mcpi.md">configure-mcpi reference</a>).</li>
+        <li><strong>Post-Installation:</strong> MCPI can also be configured on an existing MAS 9.2+ instance at any time using the <code>mas configure-mcpi</code> command (see <a href="configure-mcpi.md">configure-mcpi reference</a>).</li>
       </ul>
       <h4>NEW UPDATE: Maximo Manage - AI Service Binding</h4>
       <p><strong>NEW UPDATE:</strong> When installing Maximo Manage, you can optionally bind it to an AI Service Tenant. This integration enables AI capabilities within Manage through the AI Config Application.</p>
