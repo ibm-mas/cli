@@ -59,7 +59,7 @@ See [CRD Processor Documentation](common/crd_processor.md) for technical details
 
 Discovers all resources and generates a complete collection plan:
 - OCP cluster resources (nodes, storage, operators)
-- Dependencies (Kafka, MongoDB, Grafana, Cert Manager, SLS, DB2, CP4D)
+- Dependencies (Kafka, MongoDB, Grafana, Cert Manager, DRO, SLS, DB2, CP4D)
 - MAS Core instances
 - MAS Applications (Manage, Monitor, IoT, etc.)
 - AI Service instances and tenants
@@ -100,6 +100,7 @@ Example modules:
 - **MongoDB** ([`dependencies/mongodb.py`](dependencies/mongodb.py)) - MongoDB Community Edition
 - **Grafana** ([`dependencies/grafana.py`](dependencies/grafana.py)) - Grafana instances
 - **Certificate Manager** ([`dependencies/cert_manager.py`](dependencies/cert_manager.py)) - Cert Manager operator
+- **DRO** ([`dependencies/dro.py`](dependencies/dro.py)) - IBM Data Reporter Operator (`redhat-marketplace` namespace)
 - **SLS** ([`dependencies/sls.py`](dependencies/sls.py)) - IBM Suite License Service
 - **DB2** ([`dependencies/db2.py`](dependencies/db2.py)) - IBM Db2 databases
 - **CP4D** ([`dependencies/cp4d.py`](dependencies/cp4d.py)) - IBM Cloud Pak for Data
