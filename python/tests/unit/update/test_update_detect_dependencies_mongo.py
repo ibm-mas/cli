@@ -191,6 +191,57 @@ def test_detectMongoDb_downgrade_returns_ok_false():
     assert "cannot be downgraded" in result.message
 
 
+def test_detectMongoDb_multi_major_jump_returns_ok_false():
+    """Test detectMongoDb blocks an update that skips more than one major version.
+
+    GIVEN one instance at v4.4.21 and catalog target v6.0.12 (two majors ahead)
+    WHEN detectMongoDb is called
+    THEN ok=False, message names both versions, and no install action is set.
+    """
+    stub = _makeStub(catalogMongoVersion="6.0.12")
+    _mockApi(stub, [_mongoItem("mongo-ns", "4.4.21")])
+
+    result = stub.detectMongoDb()
+
+    assert result.ok is False
+    assert "cannot be updated directly" in result.message
+    assert "4.4.21" in result.message
+    assert "6.0.12" in result.message
+    assert stub.getParam("mongodb_action") == ""
+
+
+def test_detectMongoDb_6_to_8_jump_returns_ok_false():
+    """Test detectMongoDb blocks a 6 to 8 jump, which must go through 7.
+
+    GIVEN one instance at v6.0.12 and catalog target v8.0.32
+    WHEN detectMongoDb is called
+    THEN ok=False and message contains "cannot be updated directly".
+    """
+    stub = _makeStub(catalogMongoVersion="8.0.32")
+    _mockApi(stub, [_mongoItem("mongo-ns", "6.0.12")])
+
+    result = stub.detectMongoDb()
+
+    assert result.ok is False
+    assert "cannot be updated directly" in result.message
+
+
+def test_detectMongoDb_single_major_jump_is_allowed():
+    """Test detectMongoDb allows a single major version step (v7 to v8).
+
+    GIVEN one instance at v7.0.23 and catalog target v8.0.32
+    WHEN detectMongoDb is called
+    THEN ok=True and mongodb_action="install".
+    """
+    stub = _makeStub(catalogMongoVersion="8.0.32")
+    _mockApi(stub, [_mongoItem("mongo-ns", "7.0.23")])
+
+    result = stub.detectMongoDb()
+
+    assert result.ok is True
+    assert stub.getParam("mongodb_action") == "install"
+
+
 def test_detectMongoDb_preset_namespace_is_used_for_scoped_lookup():
     """Test detectMongoDb uses the pre-set mongodb_namespace param for scoped lookup.
 
