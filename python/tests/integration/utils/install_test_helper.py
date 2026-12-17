@@ -216,7 +216,8 @@ class InstallTestHelper:
         # values of the catalogs refer to. Any other package (e.g. grafana-operator) is not available.
         kafka_manifest = MagicMock()
         kafka_manifest.status.channels = [
-            SimpleNamespace(name=channel, currentCSV=f"operator.{channel}") for channel in ["strimzi-1.x", "strimzi-0.45.x", "stable", "amq-streams-2.9.x"]
+            SimpleNamespace(name=channel, currentCSV=f"operator.{channel}")
+            for channel in ["strimzi-1.3.x", "strimzi-1.x", "strimzi-0.45.x", "stable", "amq-streams-2.9.x"]
         ]
 
         def package_manifest_get(name=None, namespace=None):
