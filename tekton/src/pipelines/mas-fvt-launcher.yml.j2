@@ -51,6 +51,10 @@ spec:
       type: string
       default: "false"
       description: "Set this to 'true' to include the Manage application in the backup (conditional on Manage being installed)"
+    - name: backup_facilities_app
+      type: string
+      default: "false"
+      description: "Set this to 'true' to include the Facilities application in the backup (conditional on Facilities being installed)"
 
     # What to launch
     # -------------------------------------------------------------------------
@@ -1361,6 +1365,8 @@ spec:
           value: $(params.mas_instance_id)
         - name: backup_manage_app
           value: $(params.backup_manage_app)
+        - name: backup_facilities_app
+          value: $(params.backup_facilities_app)
       when:
         - input: $(params.sync_with_backup)
           operator: in
