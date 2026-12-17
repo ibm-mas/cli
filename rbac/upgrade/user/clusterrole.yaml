@@ -1,0 +1,127 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-user
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-user
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-user
+rules:
+
+  # The CLI will inspect the "version" clusterversion to validate MAS/OCP version compatibility
+  - apiGroups:
+      - config.openshift.io
+    resources:
+      - clusterversions
+    verbs:
+      - get
+    resourceNames:
+      - version
+
+  # The CLI will inspect the cluster nodes to automatically determine the target architecture
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+    verbs:
+      - list
+
+  # The guided workflow (mas upgrade with no --mas-instance-id) lists the MAS instances on the cluster to offer them for selection.
+  # Only the list is granted here; reading a Suite is still limited to its own namespace (see mas-x-core.yaml)
+  - apiGroups:
+      - core.mas.ibm.com
+    resources:
+      - suites
+    verbs:
+      - list
+
+  # During check or installation of OpenShift Pipelines, we check for existing namespaces and pipelines namespace
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+    resourceNames:
+      - openshift-pipelines
+      - mas-{{ mas_instance_id }}-pipelines
+
+  # Visibility of "tasks.tekton.dev" CRD allows the CLI to detect whether OpenShift Pipelines has been installed
+  - apiGroups:
+      - apiextensions.k8s.io
+    resources:
+      - customresourcedefinitions
+    verbs:
+      - get
+    resourceNames:
+      - tasks.tekton.dev
+      - pipelines.tekton.dev
+
+  # Visibility of ImageContentSourcePolicy and ImageDigestMirrorSet resources allows the CLI to auto-detect
+  # whether the cluster has been set up for using a private image registry
+  - apiGroups:
+      - operator.openshift.io
+    resources:
+      - imagecontentsourcepolicies
+    verbs:
+      - get
+      - list
+    resourceNames:
+      - ibm-mas-and-dependencies
+  - apiGroups:
+      - config.openshift.io
+    resources:
+      - imagedigestmirrorsets
+    verbs:
+      - list
+
+  # The CLI validates the pipeline storage class (--storage-pipeline) and reads its volumeBindingMode.
+  # Read-only: the CLI never needs to create, patch or delete storage classes or persistent volumes.
+  - apiGroups:
+      - storage.k8s.io
+    resources:
+      - storageclasses
+    verbs:
+      - get
+      - list
+
+  # The CLI inspects subscriptions to detect the aggregate OLM install plan approval mode (Automatic vs Manual)
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - list
+
+  # On OCP >= 4.21, the CLI needs to enable the Pipelines console plugin by patching
+  # the cluster-scoped Console operator resource (consoles.operator.openshift.io/cluster)
+  - apiGroups:
+      - operator.openshift.io
+    resources:
+      - consoles
+    verbs:
+      - get
+      - patch
+    resourceNames:
+      - cluster
+
+  # The CLI inspects instance ClusterRoles to detect the existing permission mode (cluster vs namespaced vs minimal)
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    verbs:
+      - get
+    resourceNames:
+      - mas:{{ mas_instance_id }}:core:coreapi

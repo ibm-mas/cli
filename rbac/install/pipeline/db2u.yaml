@@ -19,6 +19,15 @@ metadata:
   name: mas:{{ mas_instance_id }}:install-pipeline:db2u
   namespace: db2u
 rules:
+  # The db2 role applies the kyverno label to the db2u namespace
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+      - patch
+
   # DB2 operator subscription
   - apiGroups:
       - operators.coreos.com
@@ -43,11 +52,12 @@ rules:
       - patch
       - delete
   
-  # DB2 requires service accounts
+  # DB2 requires service accounts and engine service
   - apiGroups:
       - ""
     resources:
       - serviceaccounts
+      - services
     verbs:
       - get
       - create
@@ -121,11 +131,12 @@ rules:
       - watch
 
   
-  # DB2 requires routes for external access
+  # DB2 requires routes for external access and custom host configuration
   - apiGroups:
       - route.openshift.io
     resources:
       - routes
+      - routes/custom-host
     verbs:
       - get
       - create
