@@ -25,6 +25,7 @@ from ..common.olmApprovals import OlmApprovalDetectionMixin, resolveOlmApprovalT
 from .argBuilder import updateArgBuilderMixin
 from .argParser import updateArgParser
 from .dependencies import DetectResult, _DEPENDENCY_CHECKS as _DEPENDENCY_CHECKS_REGISTRY
+from ..common.kafkaCatalog import checkKafkaChannel, getCatalogKafka
 from mas.devops.data import getCatalog, getNewestCatalogTag, NoSuchCatalogError
 from mas.devops.ocp import createNamespace, getConsoleURL, getClusterVersion, isClusterVersionInRange
 from mas.devops.mas import listMasInstances, getCurrentCatalog, getMasChannel, getInstalledApps, getPermissionMode
@@ -1246,7 +1247,11 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
         mode = "kafka"
 
         try:
-            k8sAPI = self.dynamicClient.resources.get(api_version=apiVersion, kind=kind)
+            try:
+                k8sAPI = self.dynamicClient.resources.get(api_version=apiVersion, kind=kind)
+            except (ResourceNotFoundError, NotFoundError):
+                # Operators that still run Kafka 3.x (ZooKeeper) only serve v1beta2
+                k8sAPI = self.dynamicClient.resources.get(api_version="kafka.strimzi.io/v1beta2", kind=kind)
             instances = k8sAPI.get().to_dict()["items"]
             logger.debug(f"Found {len(instances)} {kind} instances on the cluster")
 
@@ -1316,6 +1321,34 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
 
         kafkaNamespace = self.getParam(paramName)
         provider = self.getParam("kafka_provider")
+
+        # The Kafka version that the catalog defines decides what the update does: Kafka 4.x (KRaft) is the target
+        # of an update, a Kafka 3.x target (a catalog that defines ZooKeeper) leaves the instance as it is
+        targetVersion = getCatalogKafka(self.chosenCatalog, provider)[0]
+        currentVersion = ""
+        for instance in instances:
+            if instance["metadata"]["namespace"] == kafkaNamespace:
+                currentVersion = (instance.get("status") or {}).get("kafkaVersion") or ((instance.get("spec") or {}).get("kafka") or {}).get("version", "")
+                break
+
+        if targetVersion != "" and currentVersion != "":
+            if not isVersionEqualOrAfter("4.0.0", targetVersion):
+                return DetectResult(
+                    ok=True,
+                    message=f"Apache Kafka ({provider}) {currentVersion} in namespace '{kafkaNamespace}' will not be changed, the catalog defines Kafka {targetVersion}",
+                )
+
+            # The operator channel that runs the target version has to be available on the cluster
+            error = checkKafkaChannel(self.dynamicClient, self.chosenCatalog, provider, targetVersion)
+            if error is not None:
+                return DetectResult(ok=False, message=error)
+
+            if not isVersionEqualOrAfter("4.0.0", currentVersion):
+                return DetectResult(
+                    ok=True,
+                    message=f"Apache Kafka ({provider}) in namespace '{kafkaNamespace}' will be migrated from ZooKeeper to KRaft, Kafka {currentVersion} to {targetVersion}",
+                )
+
         return DetectResult(ok=True, message=f"Apache Kafka ({provider}) instances in namespace '{kafkaNamespace}' will be updated")
 
     # ------------------------------------------------------------------
