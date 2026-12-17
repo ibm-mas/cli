@@ -537,8 +537,10 @@ fi
   
   # Generic LLM provider. Note that the WatsonX API key field is currently re-used here from above.
   # ----------------------------------------------------------------------------------------------
+
+  LLM_PROVIDER_SECRET_BASE="${ACCOUNT_ID}${SECRETS_KEY_SEPERATOR}${CLUSTER_ID}${SECRETS_KEY_SEPERATOR}${AISERVICE_INSTANCE_ID}${SECRETS_KEY_SEPERATOR}"
+  sm_get_aiservice_tenant_secret_path LLM_PROVIDER_SECRET ${LLM_PROVIDER_SECRET_BASE} ${SECRETS_KEY_SEPERATOR} ${TENANT_ID} llm_provider
   LLM_API_KEY_FIELD="${LLM_PROVIDER}_api_key"
-  LLM_PROVIDER_SECRET="${ACCOUNT_ID}${SECRETS_KEY_SEPERATOR}${CLUSTER_ID}${SECRETS_KEY_SEPERATOR}${AISERVICE_INSTANCE_ID}${SECRETS_KEY_SEPERATOR}${TENANT_ID}${SECRETS_KEY_SEPERATOR}llm_provider"
   TAGS="[{\"Key\": \"source\", \"Value\": \"gitops_aiservice_tenant\"}, {\"Key\": \"account\", \"Value\": \"${ACCOUNT_ID}\"}, {\"Key\": \"cluster\", \"Value\": \"${CLUSTER_ID}\"}, {\"Key\": \"instance\", \"Value\": \"${AISERVICE_INSTANCE_ID}\"}, {\"Key\": \"tenant\", \"Value\": \"${TENANT_ID}\"}]"
   if [[ -n "${LLM_API_KEY}" ]]; then
     echo 'LLM API key provided => updating the key in Secrets Manager'
