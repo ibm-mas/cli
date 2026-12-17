@@ -8,11 +8,15 @@
 #
 # *****************************************************************************
 
-from typing import TYPE_CHECKING, Dict, List, NoReturn
+from typing import TYPE_CHECKING, Any, Dict, List, NoReturn
 from os import path
 from prompt_toolkit import print_formatted_text
 
+from mas.cli.common.kafkaCatalog import checkKafkaChannel, getCatalogKafka
+from mas.devops.data import getCatalog, getNewestCatalogTag
+
 if TYPE_CHECKING:
+    from kubernetes.dynamic import DynamicClient
     from prompt_toolkit.completion import WordCompleter
     from prompt_toolkit.validation import Validator
 
@@ -26,6 +30,9 @@ class KafkaSettingsMixin:
         showAdvancedOptions: bool
         localConfigDir: str | None
         enableKafkaImageProcessor: bool
+        chosenCatalog: Dict[str, Any] | None
+        architecture: str | None
+        dynamicClient: DynamicClient | None
 
         # Methods from BaseApp
         def setParam(self, param: str, value: str) -> None: ...
@@ -56,6 +63,26 @@ class KafkaSettingsMixin:
 
         # Methods from other mixins
         def selectLocalConfigDir(self) -> None: ...
+
+    def _kafkaCatalog(self) -> Dict[str, Any]:
+        # The catalog chosen for the install. In dev mode (interactive) none is chosen, use the newest one as the
+        # kafka role does when it can not tell the catalog that is installed on the cluster
+        catalog = getattr(self, "chosenCatalog", None)
+        if catalog is None:
+            catalog = getCatalog(getNewestCatalogTag(self.architecture or "amd64"))
+        return catalog
+
+    def validateKafkaChannel(self) -> None:
+        """Fail early when the operator channel that the catalog defines for Kafka is not available on the cluster."""
+        provider = self.getParam("kafka_provider")
+        if self.getParam("kafka_action_system") != "install" or provider not in ["strimzi", "redhat"] or self.dynamicClient is None:
+            return
+
+        catalog = self._kafkaCatalog()
+        kafkaVersion = self.getParam("kafka_version") or getCatalogKafka(catalog, provider)[0]
+        error = checkKafkaChannel(self.dynamicClient, catalog, provider, kafkaVersion)
+        if error is not None:
+            self.fatalError(error)
 
     def _requiresKafkaIoT(self) -> bool:
         return self.installIoT
@@ -117,27 +144,27 @@ class KafkaSettingsMixin:
                         [
                             "",
                             "Strimzi: Cluster Version",
-                            "The version of the Strimzi operator available on your cluster will determine the supported versions of Kafka that can be deployed.",
-                            " - If you are using the latest available operator catalog then the default version below can be accepted",
-                            " - If you are using older operator catalogs (e.g. in a disconnected install) you should confirm the supported versions in your OperatorHub",
+                            "The version of Kafka that is deployed is defined by the selected operator catalog, along with the Strimzi operator channel that can run it.",
+                            " - The default version below is the one defined by the catalog and can be accepted",
+                            " - Kafka 3.x runs with ZooKeeper, Kafka 4.x runs in KRaft mode (without ZooKeeper)",
                         ]
                     )
                     if self.showAdvancedOptions:
                         self.promptForString("Strimzi namespace", "kafka_namespace", default="strimzi")
-                    self.promptForString("Kafka version", "kafka_version", default="4.3.2")
+                    self.promptForString("Kafka version", "kafka_version", default=getCatalogKafka(self._kafkaCatalog(), "strimzi")[0])
 
                 elif self.getParam("kafka_provider") == "redhat":
                     self.printDescription(
                         [
                             "",
                             "Red Hat AMQ Streams: Cluster Version",
-                            "The version of the Red Hat AMQ Streams operator available on your cluster will determine the supported versions of Kafka that can be deployed.",
-                            " - If you are using the latest available operator catalog then the default version below can be accepted",
-                            " - If you are using older operator catalogs (e.g. in a disconnected install) you should confirm the supported versions in your OperatorHub",
+                            "The version of Kafka that is deployed is defined by the selected operator catalog, along with the Red Hat AMQ Streams operator channel that can run it.",
+                            " - The default version below is the one defined by the catalog and can be accepted",
+                            " - Kafka 3.x runs with ZooKeeper, Kafka 4.x runs in KRaft mode (without ZooKeeper)",
                         ]
                     )
                     self.promptForString("Install namespace", "kafka_namespace", default="amq-streams")
-                    self.promptForString("Kafka version", "kafka_version", default="4.2.0")
+                    self.promptForString("Kafka version", "kafka_version", default=getCatalogKafka(self._kafkaCatalog(), "redhat")[0])
 
                 elif self.getParam("kafka_provider") == "ibm":
                     print()
@@ -170,6 +197,8 @@ class KafkaSettingsMixin:
                     self.promptForString("Availability Zone 3 CIDR", "aws_msk_cidr_az3")
                     self.promptForString("Ingress CIDR", "aws_msk_ingress_cidr")
                     self.promptForString("Egress CIDR", "aws_msk_egress_cidr")
+
+                self.validateKafkaChannel()
             else:
                 self.setParam("kafka_action_system", "byo")
                 self.selectLocalConfigDir()
