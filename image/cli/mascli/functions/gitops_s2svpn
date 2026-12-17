@@ -321,14 +321,26 @@ function gitops_s2svpn() {
   echo
   echo_h2 "DB2 Access Endpoints"
   echo "$CLUSTERS_JSON" | jq -r '
-    .[] | "  Cluster \(.ClusterKey)",
-          "    NLB_ARN                 : \(.NlbArn)",
-          "    PROVIDER_VPC_ID         : \(.ProviderVpcId)",
-          "    PROVIDER_SG_ID          : \(.ProviderSecurityGroupId)",
-          "    ENDPOINT_SERVICE_NAME   : \(.EndpointServiceName)",
-          "    ADDITIONAL_INGRESS_CIDRS: \(.AdditionalIngressCidrs)",
-          ( .Instances[] | "    Instance \(.InstanceId)",
-              ( .Apps[] | "      App \(.AppKey) [\(.Db2Type)] \(.Db2Name)  listener=\(.Db2ListenerPort) target=\(.Db2TargetPort)" ) )'
+    length as $total
+    | "  Total: \($total) cluster(s), \([.[].Instances[]] | length) instance(s), \([.[].Instances[].Apps[]] | length) app(s)",
+      ( to_entries[] | .key as $i | .value |
+        "",
+        "  Cluster \($i + 1)/\($total): \(.ClusterKey)",
+        "    NLB_ARN                  : \(.NlbArn)",
+        "    PROVIDER_VPC_ID          : \(.ProviderVpcId)",
+        "    PROVIDER_SG_ID           : \(if .ProviderSecurityGroupId == "" then "<none>" else .ProviderSecurityGroupId end)",
+        "    ENDPOINT_SERVICE_NAME    : \(.EndpointServiceName)",
+        "    ADDITIONAL_INGRESS_CIDRS : \(if .AdditionalIngressCidrs == "" then "<none>" else .AdditionalIngressCidrs end)",
+        ( .Instances[] |
+          "    Instance: \(if .InstanceId == "" then "<none>" else .InstanceId end)",
+          ( .Apps[] |
+            "      App: \(.AppKey)",
+            "        APP_NAME               : \(if .AppName == "" then "<none>" else .AppName end)",
+            "        DB2_TYPE               : \(.Db2Type)",
+            "        DB2_NAME               : \(.Db2Name)",
+            "        DB2_LISTENER_PORT      : \(.Db2ListenerPort)",
+            "        DB2_TARGET_PORT        : \(.Db2TargetPort)",
+            "        TARGET_MODE            : \(if .TargetMode == "" then "<none>" else .TargetMode end)" ) ) )'
 
   echo
   echo_h2 "CloudFormation Stack"

@@ -200,13 +200,13 @@ Parameters:
 
   Tunnel1InsideCidr:
     Type: String
-    Default: "169.254.10.0/30"
-    Description: "Inside /30 CIDR for VPN tunnel 1 (RFC 6890 link-local range)."
+    Default: ""
+    Description: "Inside /30 CIDR for VPN tunnel 1 (e.g. 169.254.10.0/30, RFC 6890 link-local range). Leave blank to have AWS choose one."
 
   Tunnel2InsideCidr:
     Type: String
-    Default: "169.254.11.0/30"
-    Description: "Inside /30 CIDR for VPN tunnel 2 (RFC 6890 link-local range)."
+    Default: ""
+    Description: "Inside /30 CIDR for VPN tunnel 2 (e.g. 169.254.11.0/30, RFC 6890 link-local range). Leave blank to have AWS choose one."
 
   Tunnel1Psk:
     Type: String
@@ -269,6 +269,11 @@ Conditions:
   # Use custom PSK if provided; otherwise AWS auto-generates
   HasTunnel1Psk: !Not [!Equals [!Ref Tunnel1Psk, ""]]
   HasTunnel2Psk: !Not [!Equals [!Ref Tunnel2Psk, ""]]
+
+  # Use custom tunnel inside CIDR if provided; otherwise AWS picks one.
+  # (An explicitly empty value is rejected by EC2, so it must be omitted.)
+  HasTunnel1InsideCidr: !Not [!Equals [!Ref Tunnel1InsideCidr, ""]]
+  HasTunnel2InsideCidr: !Not [!Equals [!Ref Tunnel2InsideCidr, ""]]
 
   # BGP enabled → StaticRoutesOnly = false
   EnableBgpRouting: !Equals [!Ref EnableBgp, "true"]
@@ -502,9 +507,9 @@ Resources:
       VpnGatewayId: !If [CreateNewVpnGateway, !Ref VirtualPrivateGateway, !Ref ExistingVpnGatewayId]
       StaticRoutesOnly: !If [EnableBgpRouting, false, true]
       VpnTunnelOptionsSpecifications:
-        - TunnelInsideCidr: !Ref Tunnel1InsideCidr
+        - TunnelInsideCidr: !If [HasTunnel1InsideCidr, !Ref Tunnel1InsideCidr, !Ref AWS::NoValue]
           PreSharedKey: !If [HasTunnel1Psk, !Ref Tunnel1Psk, !Ref AWS::NoValue]
-        - TunnelInsideCidr: !Ref Tunnel2InsideCidr
+        - TunnelInsideCidr: !If [HasTunnel2InsideCidr, !Ref Tunnel2InsideCidr, !Ref AWS::NoValue]
           PreSharedKey: !If [HasTunnel2Psk, !Ref Tunnel2Psk, !Ref AWS::NoValue]
       Tags:
         - Key: Name
