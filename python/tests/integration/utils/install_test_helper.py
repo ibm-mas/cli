@@ -12,6 +12,7 @@
 import time
 import threading
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Dict, Callable, Optional
 from unittest import mock
 from unittest.mock import MagicMock
@@ -177,9 +178,11 @@ class InstallTestHelper:
         aiservice_api = MagicMock()
         aiservice_app_api = MagicMock()
         ingress_controller_api = MagicMock()
+        package_manifest_api = MagicMock()
 
         # Map resource kinds to APIs
         resource_apis = {
+            "PackageManifest": package_manifest_api,
             "CatalogSource": catalog_api,
             "Route": routes_api,
             "CustomResourceDefinition": crd_api,
@@ -208,6 +211,20 @@ class InstallTestHelper:
 
         # Configure catalog mock
         catalog_api.get.side_effect = NotFoundError(ApiException(status="404"))
+
+        # Configure the PackageManifest mock: only the Kafka operators are available, with the channels that the Kafka
+        # values of the catalogs refer to. Any other package (e.g. grafana-operator) is not available.
+        kafka_manifest = MagicMock()
+        kafka_manifest.status.channels = [
+            SimpleNamespace(name=channel, currentCSV=f"operator.{channel}") for channel in ["strimzi-1.x", "strimzi-0.45.x", "stable", "amq-streams-2.9.x"]
+        ]
+
+        def package_manifest_get(name=None, namespace=None):
+            if name in ["strimzi-kafka-operator", "amq-streams"]:
+                return kafka_manifest
+            raise NotFoundError(ApiException(status="404"))
+
+        package_manifest_api.get.side_effect = package_manifest_get
 
         # Configure service mock for image registry
         image_registry_service = MagicMock()
