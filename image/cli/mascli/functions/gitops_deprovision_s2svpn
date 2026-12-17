@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+
+# Deletes the CloudFormation stack created by `mas gitops-s2svpn` for a customer.
+# The stack name is derived the same way as in gitops_s2svpn: s2s-vpn-<CUSTOMER_ID>.
+# Safe to re-run: a stack that no longer exists is reported and treated as success.
+
+function gitops_deprovision_s2svpn_help() {
+  [[ -n "$1" ]] && echo_warning "$1"
+  reset_colors
+  cat << EOM
+
+Usage:
+  mas gitops-deprovision-s2svpn [options]
+Where ${COLOR_YELLOW}specified${TEXT_RESET} each option may also be defined by setting the appropriate environment variable.
+
+Customer Identity (Required):
+      --customer-id             ${COLOR_YELLOW}CUSTOMER_ID${TEXT_RESET}                   Customer ID (stack to delete is s2s-vpn-<CUSTOMER_ID>)
+      --aws-region              ${COLOR_YELLOW}AWS_REGION${TEXT_RESET}                    AWS region the stack was created in
+
+Optional:
+      --account-name            ${COLOR_YELLOW}ACCOUNT_NAME${TEXT_RESET}                  Account name (informational)
+
+Other Commands:
+  -h, --help                                      Show this help message
+EOM
+  [[ -n "$1" ]] && exit 1 || exit 0
+}
+
+function gitops_deprovision_s2svpn_noninteractive() {
+  while [[ $# -gt 0 ]]; do
+    key="$1"
+    shift
+    case $key in
+      --customer-id)                    export CUSTOMER_ID=$1 && shift ;;
+      --aws-region)                     export AWS_REGION=$1 && shift ;;
+      --account-name)                   export ACCOUNT_NAME=$1 && shift ;;
+      -h|--help)
+        gitops_deprovision_s2svpn_help ;;
+      *)
+        echo -e "${COLOR_RED}Usage Error: Unsupported option \"${key}\"${COLOR_RESET}\n"
+        gitops_deprovision_s2svpn_help "Usage Error: Unsupported option \"${key}\""
+        exit 1 ;;
+    esac
+  done
+
+  [[ -z "$CUSTOMER_ID" ]] && gitops_deprovision_s2svpn_help "CUSTOMER_ID is not set"
+  [[ -z "$AWS_REGION" ]]  && gitops_deprovision_s2svpn_help "AWS_REGION is not set"
+}
+
+function gitops_deprovision_s2svpn() {
+  # Take the first parameter off (it will be "gitops-deprovision-s2svpn")
+  shift
+  gitops_deprovision_s2svpn_noninteractive "$@"
+
+  # ── AWS authentication (same as gitops_s2svpn) ────────────────────────────────
+  SM_AWS_REGION="${SM_AWS_REGION:-${AWS_REGION}}"
+  AVP_TYPE="${AVP_TYPE:-aws}"
+  unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE
+  sm_login
+
+  STACK_NAME="s2s-vpn-${CUSTOMER_ID}"
+
+  echo
+  echo_h2 "S2S VPN CloudFormation Deprovision"
+  echo "==================================="
+  echo "  CUSTOMER_ID               : ${CUSTOMER_ID}"
+  echo "  ACCOUNT_NAME              : ${ACCOUNT_NAME:-<not set>}"
+  echo "  AWS_REGION                : ${AWS_REGION}"
+  echo "  STACK_NAME                : ${STACK_NAME}"
+
+  # ── Look up the stack ─────────────────────────────────────────────────────────
+  # A missing stack makes describe-stacks fail with "does not exist"; any other
+  # failure (credentials, throttling...) must not be mistaken for "already deleted".
+  echo
+  echo_h2 "Checking if CloudFormation stack exists: ${STACK_NAME}"
+  DESCRIBE_OUT=$(aws cloudformation describe-stacks \
+    --stack-name "${STACK_NAME}" \
+    --region "${AWS_REGION}" \
+    --query 'Stacks[0].StackStatus' \
+    --output text 2>&1)
+  DESCRIBE_RC=$?
+
+  if [[ ${DESCRIBE_RC} -ne 0 ]]; then
+    if echo "${DESCRIBE_OUT}" | grep -q "does not exist"; then
+      echo "  Stack ${STACK_NAME} does not exist - nothing to delete"
+      exit 0
+    fi
+    echo_warning "Unable to describe stack ${STACK_NAME}: ${DESCRIBE_OUT}"
+    exit ${DESCRIBE_RC}
+  fi
+  STACK_STATUS="${DESCRIBE_OUT}"
+  echo "  Stack status: ${STACK_STATUS}"
+
+  case "${STACK_STATUS}" in
+    DELETE_COMPLETE)
+      echo "  Stack ${STACK_NAME} is already deleted - nothing to delete"
+      exit 0
+      ;;
+    DELETE_IN_PROGRESS)
+      echo "  Deletion already in progress - waiting for it to finish"
+      ;;
+    *_IN_PROGRESS)
+      echo_warning "Stack ${STACK_NAME} is in state ${STACK_STATUS}; CloudFormation cannot delete it until the operation finishes. Re-run once it has completed."
+      exit 1
+      ;;
+    *)
+      echo
+      echo_h2 "Deleting CloudFormation stack: ${STACK_NAME}"
+      DELETE_ERR=$(aws cloudformation delete-stack \
+        --stack-name "${STACK_NAME}" \
+        --region "${AWS_REGION}" \
+        --no-cli-pager 2>&1)
+      DELETE_RC=$?
+      if [[ ${DELETE_RC} -ne 0 ]]; then
+        echo_warning "delete-stack failed: ${DELETE_ERR}"
+        exit ${DELETE_RC}
+      fi
+      ;;
+  esac
+
+  echo "  Waiting for stack deletion to complete..."
+  aws cloudformation wait stack-delete-complete \
+    --stack-name "${STACK_NAME}" \
+    --region "${AWS_REGION}"
+  WAIT_RC=$?
+  if [[ ${WAIT_RC} -ne 0 ]]; then
+    echo_warning "Stack deletion did not complete successfully (exit code ${WAIT_RC})"
+    aws cloudformation describe-stack-events \
+      --stack-name "${STACK_NAME}" \
+      --region "${AWS_REGION}" \
+      --query 'StackEvents[?ResourceStatus==`DELETE_FAILED`].[LogicalResourceId,ResourceStatusReason]' \
+      --output table
+    exit ${WAIT_RC}
+  fi
+
+  echo
+  echo_h2 "Stack deleted successfully: ${STACK_NAME}"
+  exit 0
+}

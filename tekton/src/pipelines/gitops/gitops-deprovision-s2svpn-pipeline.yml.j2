@@ -1,0 +1,32 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: gitops-deprovision-s2svpn-pipeline
+spec:
+  params:
+    # Customer identity
+    - name: CustomerId
+      type: string
+    - name: AccountName
+      type: string
+      default: ''
+    - name: AwsRegion
+      type: string
+
+  workspaces:
+    - name: configs
+
+  tasks:
+    - name: gitops-deprovision-s2svpn
+      taskRef:
+        name: gitops-deprovision-s2svpn
+      workspaces:
+        - name: configs
+          workspace: configs
+      params:
+        - name: CustomerId
+          value: $(params.CustomerId)
+        - name: AccountName
+          value: $(params.AccountName)
+        - name: AwsRegion
+          value: $(params.AwsRegion)

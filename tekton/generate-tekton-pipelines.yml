@@ -103,6 +103,7 @@
         - gitops-deprovision-aiservice-tenant-pipeline
         - gitops-iac-pipeline
         - gitops-s2svpn-pipeline
+        - gitops-deprovision-s2svpn-pipeline
         - gitops-test-recorder-pipeline
       when: pipeline_name == ''
 
