@@ -732,6 +732,9 @@ function gitops_cluster() {
     export ARTIFACTORY_AUTH_TOKEN=$(echo -n $ARTIFACTORY_USERNAME:$ARTIFACTORY_TOKEN | base64 -w 0)
   fi
   export ICR_AUTH_TOKEN=$(echo -n $ICR_USERNAME:$ICR_PASSWORD | base64 -w 0)
+  if [[ -n ${PRIVATE_ICR_USERNAME} && -n ${PRIVATE_ICR_PASSWORD} ]]; then
+    export PRIVATE_ICR_AUTH_TOKEN=$(echo -n $PRIVATE_ICR_USERNAME:$PRIVATE_ICR_PASSWORD | base64 -w 0)
+  fi
 
   echo "- Generate image pull secret"
   jinjanate_commmon $CLI_DIR/templates/gitops/ibm-entitlement-with-artifactory.json.j2 ${GITOPS_CLUSTER_DIR}/ibm-entitlement-with-artifactory.json

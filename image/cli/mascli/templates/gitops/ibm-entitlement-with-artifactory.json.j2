@@ -2,5 +2,8 @@
 {% if ARTIFACTORY_AUTH_TOKEN is defined and ARTIFACTORY_AUTH_TOKEN != "" %}
 "docker-na-public.artifactory.swg-devops.com/wiotp-docker-local":{"username":"{{ ARTIFACTORY_USERNAME }}","password":"{{ ARTIFACTORY_TOKEN }}","auth":"{{ ARTIFACTORY_AUTH_TOKEN }}"},
 {% endif %}
-"cp.icr.io/cp":{"username":"{{ ICR_USERNAME }}","password":"{{ ICR_PASSWORD }}","auth":"{{ ICR_AUTH_TOKEN }}"},
-"private.icr.io":{"username":"{{ ICR_USERNAME }}","password":"{{ ICR_PASSWORD }}","auth":"{{ ICR_AUTH_TOKEN }}"}}}
+"cp.icr.io/cp":{"username":"{{ ICR_USERNAME }}","password":"{{ ICR_PASSWORD }}","auth":"{{ ICR_AUTH_TOKEN }}"}
+{% if PRIVATE_ICR_AUTH_TOKEN is defined and PRIVATE_ICR_AUTH_TOKEN != "" %}
+,"private.icr.io":{"username":"{{ PRIVATE_ICR_USERNAME }}","password":"{{ PRIVATE_ICR_PASSWORD }}","auth":"{{ PRIVATE_ICR_AUTH_TOKEN }}"}
+{% endif %}
+}}
