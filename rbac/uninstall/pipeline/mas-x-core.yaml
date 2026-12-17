@@ -1,0 +1,57 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline:mas-core
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-uninstall-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline:mas-core
+  namespace: mas-{{ mas_instance_id }}-core
+rules:
+  - apiGroups:
+      - core.mas.ibm.com
+    resources:
+      - suites
+    verbs:
+      - get
+      - delete
+
+  - apiGroups:
+      - truststore-mgr.ibm.com
+    resources:
+      - truststores
+    verbs:
+      - get
+      - list
+      - delete
+
+  # Subscriptions and CSVs are deleted using label selectors with no name, which the API treats as a collection delete
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+      - clusterserviceversions
+    verbs:
+      - get
+      - list
+      - delete
+      - deletecollection
+
+  # Wait for the deployments to wind down
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - list
