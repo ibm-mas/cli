@@ -13,7 +13,7 @@
 All tests follow the GIVEN-WHEN-THEN convention.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
 
@@ -252,3 +252,92 @@ def test_detectKafka_not_found_error_returns_not_installed():
 
     assert result.ok is True
     assert "not available in the cluster" in result.message
+
+
+# ---------------------------------------------------------------------------
+# Kafka version defined by the catalog (3.x ZooKeeper and 4.x KRaft)
+# ---------------------------------------------------------------------------
+
+_CATALOG_4X = {"kafka_strimzi_server_version": "4.3.2", "kafka_strimzi_operator_channel": "strimzi-1.x"}
+_CATALOG_3X = {"kafka_strimzi_server_version": "3.9.0", "kafka_strimzi_operator_channel": "strimzi-0.45.x"}
+
+
+def _kafkaItemWithVersion(namespace, version):
+    """Build a Kafka item dict that reports a running Kafka version."""
+    return {"metadata": {"namespace": namespace}, "status": {"kafkaVersion": version}}
+
+
+def _stubWithCatalog(catalog, currentVersion):
+    stub = _makeStub(kafkaProviderPreset="strimzi", kafkaNamespacePreset="kafka-ns")
+    stub.chosenCatalog = catalog
+    mockKafkaApi = MagicMock()
+    mockKafkaApi.get.return_value.to_dict.return_value = {"items": [_kafkaItemWithVersion("kafka-ns", currentVersion)]}
+    stub.dynamicClient.resources.get.return_value = mockKafkaApi
+    return stub
+
+
+def test_detectKafka_v1beta2_only_operator_is_found():
+    """Test detectKafka finds a Kafka 3.x instance when only v1beta2 is served.
+
+    GIVEN the operator only serves kafka.strimzi.io/v1beta2 (Kafka 3.x with ZooKeeper)
+    WHEN detectKafka is called
+    THEN the v1beta2 API is used and the instance is found.
+    """
+    stub = _makeStub(kafkaProviderPreset="strimzi", kafkaNamespacePreset="kafka-ns")
+    mockKafkaApi = MagicMock()
+    mockKafkaApi.get.return_value.to_dict.return_value = {"items": [_kafkaItem("kafka-ns")]}
+    stub.dynamicClient.resources.get.side_effect = [ResourceNotFoundError(MagicMock()), mockKafkaApi]
+
+    result = stub.detectKafka()
+
+    assert result.ok is True
+    assert stub.dynamicClient.resources.get.call_args_list[1].kwargs["api_version"] == "kafka.strimzi.io/v1beta2"
+    assert "will be updated" in result.message
+
+
+def test_detectKafka_catalog_with_kafka_3x_leaves_the_instance_alone():
+    """Test detectKafka reports no change when the catalog defines Kafka 3.x.
+
+    GIVEN a catalog that defines Kafka 3.9.0 and a running Kafka 3.9.0 instance
+    WHEN detectKafka is called
+    THEN ok=True and the message says the instance will not be changed.
+    """
+    stub = _stubWithCatalog(_CATALOG_3X, "3.9.0")
+
+    result = stub.detectKafka()
+
+    assert result.ok is True
+    assert "will not be changed" in result.message
+
+
+@patch("mas.cli.update.app.checkKafkaChannel", return_value=None)
+def test_detectKafka_catalog_with_kafka_4x_migrates_zookeeper_to_kraft(mockCheck):
+    """Test detectKafka reports the migration to KRaft for a 3.x instance and a 4.x catalog.
+
+    GIVEN a catalog that defines Kafka 4.3.2 and a running Kafka 3.9.0 instance
+    WHEN detectKafka is called
+    THEN ok=True and the message says the instance will be migrated from ZooKeeper to KRaft.
+    """
+    stub = _stubWithCatalog(_CATALOG_4X, "3.9.0")
+
+    result = stub.detectKafka()
+
+    assert result.ok is True
+    assert "ZooKeeper to KRaft" in result.message
+    mockCheck.assert_called_once()
+
+
+@patch("mas.cli.update.app.checkKafkaChannel", return_value="channel strimzi-1.x is not available")
+def test_detectKafka_missing_operator_channel_blocks_the_update(mockCheck):
+    """Test detectKafka blocks the update when the catalog's operator channel is missing.
+
+    GIVEN a catalog that defines Kafka 4.3.2 but its operator channel is not on the cluster
+    WHEN detectKafka is called
+    THEN ok=False with the channel error.
+    """
+    stub = _stubWithCatalog(_CATALOG_4X, "3.9.0")
+
+    result = stub.detectKafka()
+
+    assert result.ok is False
+    assert "strimzi-1.x" in result.message
