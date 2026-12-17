@@ -65,6 +65,7 @@ from mas.devops.mas import getCurrentCatalog, getDefaultStorageClasses
 from mas.devops.utils import isVersionEqualOrAfter
 from mas.devops.sls import findSLSByNamespace
 from mas.devops.data import getCatalog, getCatalogEditorial, NoSuchCatalogError, getNewestCatalogTag
+from mas.cli.common.kafkaCatalog import getCatalogKafka
 from mas.devops.tekton import (
     installOpenShiftPipelines,
     enablePipelinesConsolePlugin,
@@ -2651,6 +2652,13 @@ class InstallApp(
                 self.fatalError(
                     f"Catalog '{self.getParam('mas_catalog_version')}' is unknown. Use a valid catalog tag or run with --dev-mode for custom dev image tags"
                 )
+
+        # The Kafka version comes from the catalog unless --kafka-version is set, and the operator channel that the
+        # catalog defines for it must be available on the cluster
+        if self.getParam("kafka_action_system") == "install" and self.getParam("kafka_provider") in ["strimzi", "redhat"]:
+            if self.getParam("kafka_version") == "":
+                self.setParam("kafka_version", getCatalogKafka(self.chosenCatalog, self.getParam("kafka_provider"))[0])
+            self.validateKafkaChannel()
 
         # License file is only optional for existing SLS instance
         if self.slsLicenseFileLocal is None:
