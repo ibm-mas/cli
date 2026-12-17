@@ -49,6 +49,12 @@ IBM Certificate-Manager is deprecated, its replacement is Red Hat Certificate-Ma
 #### Grafana Operator v4
 In December 2024 it was announced that support for the Grafana v4 Operator would cease later that month. MAS customers updating from a catalog older than **February 2024** will see their Grafana installation automatically migrated to the Grafana v5 Operator.
 
+#### MongoDB Community Operator
+The MongoDB Community Operator is out of support, its replacement is the MongoDB Kubernetes Operator (MCK). MAS customers running MongoDB 8.0.x on the MongoDB Community Operator will see it automatically replaced by the MongoDB Kubernetes Operator during the update. The migration is performed in place: the existing MongoDB instance, its data and its configuration are kept, so MAS does not need to be reconfigured. MongoDB pods are restarted one at a time when the new operator takes over the instance.
+
+The update does not ask for confirmation, but a notice is shown and the migration is listed in the review of the update. It is recommended that you [back up your MongoDB instance](https://www.ibm.com/docs/en/mas-cd/continuous-delivery?topic=suite-backing-up-mongodb-maximo-application) before updating. Instances older than MongoDB 8.0 are not migrated until they have been updated to 8.0.
+
+
 ### Rollback Considerations
 Undoing an update is a lot of work as it's reversing a lot of changes throughout the cluster. Generally it shouldn't be needed as updates are just bringing security and bug fixes. Think of it like applying a Windows update; there's no easy "undo" and if something slipped through we would fast track a new update so that rather than needing to revert from 8.9.5 to 8.9.4 there would be an 8.9.6 provided in double quick time that either reverted whatever caused the regression in 8.9.5 or addressed whatever the issue was.
 

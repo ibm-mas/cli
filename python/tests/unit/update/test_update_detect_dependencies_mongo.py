@@ -303,3 +303,156 @@ def test_detectMongoDb_not_found_error_returns_not_installed():
 
     assert result.ok is True
     assert "not installed" in result.message
+
+
+# ---------------------------------------------------------------------------
+# MongoDB Community Operator -> MCK migration
+# ---------------------------------------------------------------------------
+
+COMMUNITY_OPERATOR_IMAGE = "quay.io/mongodb/mongodb-kubernetes-operator@sha256:c98909f8c5e0871b9b166180e1f932c2e33a79e495e4005946109fd731386a25"
+MCK_OPERATOR_IMAGE = "quay.io/mongodb/mongodb-kubernetes@sha256:22e4ae882cff477adc99cb74bc979cb112d9e0abf37509298a3839fea274ae75"
+
+
+def _wireMongoAndOperator(stub, mongoItems, operatorImage=None, operatorNotFound=False):
+    """Wire resources.get to serve MongoDBCommunity items and the operator Deployment.
+
+    Args:
+        stub: The UpdateApp stub.
+        mongoItems: Items returned for kind MongoDBCommunity.
+        operatorImage: Image of the mongodb-kubernetes-operator Deployment.
+        operatorNotFound: When True, getting the Deployment raises NotFoundError.
+    """
+    mongoApi = MagicMock()
+    mongoApi.get.return_value.to_dict.return_value = {"items": mongoItems}
+
+    deploymentApi = MagicMock()
+    if operatorNotFound:
+        deploymentApi.get.side_effect = NotFoundError(MagicMock())
+    else:
+        deploymentApi.get.return_value.to_dict.return_value = {"spec": {"template": {"spec": {"containers": [{"image": operatorImage}]}}}}
+
+    def _get(api_version=None, kind=None):
+        return deploymentApi if kind == "Deployment" else mongoApi
+
+    stub.dynamicClient.resources.get.side_effect = _get
+    return deploymentApi
+
+
+def test_detectMongoDb_8_0_community_operator_requests_mck_migration():
+    """Test detectMongoDb requests the MCK migration for an 8.0.x instance on the community operator.
+
+    GIVEN one MongoDBCommunity instance at 8.0.29 managed by the community operator
+    WHEN detectMongoDb is called
+    THEN mongodb_mck_migration="true" and the user is notified without a prompt.
+    """
+    stub = _makeStub(catalogMongoVersion="8.0.38")
+    _wireMongoAndOperator(stub, [_mongoItem("mongo-ns", "8.0.29")], COMMUNITY_OPERATOR_IMAGE)
+
+    result = stub.detectMongoDb()
+
+    assert result.ok is True
+    assert stub.getParam("mongodb_mck_migration") == "true"
+    stub.printDescription.assert_called_once()
+    assert any("MongoDB Kubernetes Operator" in line for line in stub.printDescription.call_args[0][0])
+    stub.promptForListSelect.assert_not_called()
+
+
+def test_detectMongoDb_8_0_community_operator_still_updates_mongo_version():
+    """Test detectMongoDb still sets the target version when the migration is requested.
+
+    GIVEN one MongoDBCommunity instance at 8.0.29 on the community operator and catalog target 8.0.38
+    WHEN detectMongoDb is called
+    THEN mongodb_version is the catalog target and mongodb_namespace is set, so the later
+         update-mongodb task keeps working after the migration task.
+    """
+    stub = _makeStub(catalogMongoVersion="8.0.38")
+    _wireMongoAndOperator(stub, [_mongoItem("mongo-ns", "8.0.29")], COMMUNITY_OPERATOR_IMAGE)
+
+    stub.detectMongoDb()
+
+    assert stub.getParam("mongodb_namespace") == "mongo-ns"
+    assert stub.getParam("mongodb_version") == "8.0.38"
+
+
+def test_detectMongoDb_8_0_managed_by_mck_skips_migration_and_update():
+    """Test detectMongoDb leaves an instance that is already managed by MCK alone.
+
+    GIVEN one MongoDBCommunity instance at 8.0.29 whose operator deployment runs the MCK image
+    WHEN detectMongoDb is called
+    THEN ok=True, no migration is requested and mongodb_action is not set to install, so the
+         community update path never replaces the MCK operator.
+    """
+    stub = _makeStub(catalogMongoVersion="8.0.38")
+    _wireMongoAndOperator(stub, [_mongoItem("mongo-ns", "8.0.29")], MCK_OPERATOR_IMAGE)
+
+    result = stub.detectMongoDb()
+
+    assert result.ok is True
+    assert "MCK" in result.message
+    assert stub.getParam("mongodb_mck_migration") == ""
+    assert stub.getParam("mongodb_action") == ""
+    stub.printDescription.assert_not_called()
+
+
+def test_detectMongoDb_8_0_mck_image_from_mirror_registry_is_detected():
+    """Test detectMongoDb recognises the MCK operator image from a mirror registry.
+
+    GIVEN an MCK operator image pulled through a mirror registry and referenced by tag
+    WHEN detectMongoDb is called
+    THEN the instance is treated as managed by MCK.
+    """
+    stub = _makeStub(catalogMongoVersion="8.0.38")
+    _wireMongoAndOperator(stub, [_mongoItem("mongo-ns", "8.0.29")], "mirror.local:5000/ibmmas/mongodb/mongodb-kubernetes:1.6.1")
+
+    stub.detectMongoDb()
+
+    assert stub.getParam("mongodb_mck_migration") == ""
+
+
+def test_detectMongoDb_8_0_without_operator_deployment_requests_migration():
+    """Test detectMongoDb when the operator deployment cannot be found.
+
+    GIVEN an 8.0.x instance and no mongodb-kubernetes-operator deployment (NotFoundError)
+    WHEN detectMongoDb is called
+    THEN the instance is not treated as MCK, so the migration is requested (the Ansible
+         migration installs the operator).
+    """
+    stub = _makeStub(catalogMongoVersion="8.0.38")
+    _wireMongoAndOperator(stub, [_mongoItem("mongo-ns", "8.0.29")], operatorNotFound=True)
+
+    stub.detectMongoDb()
+
+    assert stub.getParam("mongodb_mck_migration") == "true"
+
+
+def test_detectMongoDb_8_0_in_tui_mode_requests_migration_without_printing():
+    """Test detectMongoDb does not print the notice in TUI mode.
+
+    GIVEN tuiMode is True and an 8.0.x instance on the community operator
+    WHEN detectMongoDb is called
+    THEN mongodb_mck_migration="true" and nothing is printed (the TUI shows it in the review).
+    """
+    stub = _makeStub(catalogMongoVersion="8.0.38")
+    stub.tuiMode = True
+    _wireMongoAndOperator(stub, [_mongoItem("mongo-ns", "8.0.29")], COMMUNITY_OPERATOR_IMAGE)
+
+    stub.detectMongoDb()
+
+    assert stub.getParam("mongodb_mck_migration") == "true"
+    stub.printDescription.assert_not_called()
+
+
+def test_detectMongoDb_pre_8_0_does_not_request_migration():
+    """Test detectMongoDb does not migrate instances older than 8.0.
+
+    GIVEN one MongoDBCommunity instance at 7.0.23 on the community operator
+    WHEN detectMongoDb is called
+    THEN no migration is requested and the operator deployment is never queried.
+    """
+    stub = _makeStub(catalogMongoVersion="8.0.38")
+    deploymentApi = _wireMongoAndOperator(stub, [_mongoItem("mongo-ns", "7.0.23")], COMMUNITY_OPERATOR_IMAGE)
+
+    stub.detectMongoDb()
+
+    assert stub.getParam("mongodb_mck_migration") == ""
+    deploymentApi.get.assert_not_called()

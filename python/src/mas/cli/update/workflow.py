@@ -113,6 +113,10 @@ def buildUpdateReview(appInstance: Any) -> str:
             "Grafana v4 Operator",
             "Migrate to Grafana v5 Operator" if appInstance.params.get("grafana_v5_upgrade", "") else "No action required",
         ),
+        _row(
+            "MongoDB Community Operator",
+            "Migrate to MongoDB Kubernetes Operator (MCK)" if appInstance.params.get("mongodb_mck_migration", "") else "No action required",
+        ),
         _row("AI Service Data Science Platform", aiServiceDataScienceMigration),
         "",
         "## OLM Install Plan Approval",
@@ -206,6 +210,7 @@ def buildUpdateWorkflow(appInstance: Any) -> WorkflowDefinition:
             WorkflowSummaryItem(label="Apache Kafka", param="kafka_namespace"),
             WorkflowSummaryItem(label="IBM Cloud Pak for Data", param="cp4d_update"),
             WorkflowSummaryItem(label="Grafana v4 Operator", param="grafana_v5_upgrade"),
+            WorkflowSummaryItem(label="MongoDB Community Operator", param="mongodb_mck_migration"),
             WorkflowSummaryItem(label="Open Data Hub (ODH)", param="odh_to_rhoai_migration"),
         ],
     )
@@ -245,6 +250,7 @@ def buildUpdateWorkflow(appInstance: Any) -> WorkflowDefinition:
             WorkflowSummaryItem(label="Apache Kafka", param="kafka_namespace"),
             WorkflowSummaryItem(label="IBM Cloud Pak for Data", param="cp4d_update"),
             WorkflowSummaryItem(label="Grafana v4 Operator", param="grafana_v5_upgrade"),
+            WorkflowSummaryItem(label="MongoDB Community Operator", param="mongodb_mck_migration"),
             WorkflowSummaryItem(label="Open Data Hub (ODH)", param="odh_to_rhoai_migration"),
         ],
     )

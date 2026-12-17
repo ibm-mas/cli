@@ -112,6 +112,12 @@ spec:
       description: Approves the MongoDb upgrade to version 8 if needed
       default: ""
 
+    # Set to 'true' to migrate MongoDB from the (unsupported) MongoDB Community Operator to MCK
+    - name: mongodb_mck_migration
+      type: string
+      description: Migrates the MongoDb instance in mongodb_namespace from the MongoDB Community Operator to the MongoDB Kubernetes Operator (MCK)
+      default: ""
+
     # kafka update
     # -------------------------------------------------------------------------
     - name: kafka_action
@@ -341,6 +347,34 @@ spec:
         - name: db2
           workspace: shared-db2
 
+    # Migrate MongoDB from the MongoDB Community Operator to MCK.  This must complete
+    # before update-mongodb runs, which is skipped for instances managed by MCK.
+    - name: update-mongodb-mck-migration
+      timeout: "0"
+      taskRef:
+        kind: Task
+        name: mas-devops-mongodb
+      when:
+        - input: $(params.mongodb_mck_migration)
+          operator: in
+          values: ["true", "True"]
+      runAfter:
+        - post-update-verify
+      params:
+        {{ lookup('template', pipeline_src_dir ~ '/taskdefs/common/cli-params.yml.j2') | indent(8) }}
+        {{ lookup('template', pipeline_src_dir ~ '/taskdefs/common/registry-secret-param.yml.j2') | indent(8) }}
+        - name: devops_suite_name
+          value: update-mongodb-mck-migration
+        - name: mongodb_provider
+          value: community
+        - name: mongodb_action
+          value: migrate-to-mck
+        - name: mongodb_namespace
+          value: $(params.mongodb_namespace)
+        # Selects vars/mck/mongomck_<version>.yml, same as the catalog default used by update-mongodb
+        - name: mongodb_version
+          value: $(params.mongodb_version)
+
     - name: update-mongodb
       timeout: "0"
       taskRef:
@@ -348,6 +382,7 @@ spec:
         name: mas-devops-mongodb
       runAfter:
         - post-update-verify
+        - update-mongodb-mck-migration
       params:
         {{ lookup('template', pipeline_src_dir ~ '/taskdefs/common/cli-params.yml.j2') | indent(8) }}
         {{ lookup('template', pipeline_src_dir ~ '/taskdefs/common/registry-secret-param.yml.j2') | indent(8) }}
@@ -437,6 +472,7 @@ spec:
       runAfter:
         - update-ocs
         - update-db2
+        - update-mongodb-mck-migration
         - update-mongodb
         - update-kafka
         - update-grafana

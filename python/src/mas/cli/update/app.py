@@ -289,6 +289,10 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
 
         self.printH2("Required Migrations")
         self.printSummary("Grafana v4 Operator", "Migrate to Grafana v5 Operator" if self.getParam("grafana_v5_upgrade") != "" else "No action required")
+        self.printSummary(
+            "MongoDB Community Operator",
+            "Migrate to MongoDB Kubernetes Operator (MCK)" if self.getParam("mongodb_mck_migration") != "" else "No action required",
+        )
         if self.getParam("odh_to_rhoai_migration") == "":
             aiServiceDataScienceMigration = "No action required"
         elif self.rhoaiV2Detected:
@@ -782,6 +786,26 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             targetMongoVersionMajor = targetMongoVersion.split(".")[0]
             currentMongoVersionMajor = currentMongoVersion.split(".")[0]
 
+            # The MongoDB Community Operator is out of support.  8.0.x instances are migrated in place to
+            # the MongoDB Kubernetes Operator (MCK).  Instances already managed by MCK must not be updated
+            # by the community update path, which would replace the MCK operator.
+            if currentMongoVersion.startswith("8.0."):
+                if self.isMongoManagedByMck(mongoNamespace):
+                    return DetectResult(ok=True, message="MongoDb is managed by the MongoDB Kubernetes Operator (MCK)")
+                self.setParam("mongodb_mck_migration", "true")
+                if not self.tuiMode:
+                    self.printDescription(
+                        [
+                            "<u>Required Migration Notice</u>",
+                            "The MongoDB Community Operator is out of support and will be replaced by the MongoDB Kubernetes Operator (MCK)",
+                            "- The update process will automatically handle the migration",
+                            "- The existing MongoDB instance and its data are kept, and MAS does not need to be reconfigured",
+                            "",
+                            "<u>Expected Downtime</u>",
+                            "- MongoDB pods are restarted one at a time (rolling restart) when MCK takes over the instance",
+                        ]
+                    )
+
             # MongoDB can only be upgraded one major version at a time, so block the update if
             # the catalog target is more than one major version ahead of what is installed
             # (e.g. 4.4 -> 6.0).  The user must step through the intermediate versions first.
@@ -819,6 +843,30 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
         except (ResourceNotFoundError, NotFoundError):
             # There's no MongoDb instance installed in the cluster, so nothing to do
             return DetectResult(ok=True, message="MongoDb CE is not installed")
+
+    def isMongoManagedByMck(self, namespace: str) -> bool:
+        """Return True when the MongoDB operator deployed in ``namespace`` is MCK.
+
+        The MongoDB Community Operator and MCK both run as a Deployment named
+        ``mongodb-kubernetes-operator`` and manage the same ``MongoDBCommunity``
+        resource, so they are told apart by the operator image repository
+        (``.../mongodb-kubernetes`` is MCK, ``.../mongodb-kubernetes-operator``
+        is the community operator).
+
+        Args:
+            namespace (str): Namespace of the MongoDBCommunity instance.
+
+        Returns:
+            bool: True when the operator image is MCK, False when it is the
+                community operator or no operator deployment is found.
+        """
+        try:
+            deploymentAPI = self.dynamicClient.resources.get(api_version="apps/v1", kind="Deployment")
+            deployment = deploymentAPI.get(name="mongodb-kubernetes-operator", namespace=namespace).to_dict()
+            image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
+        except (ResourceNotFoundError, NotFoundError, KeyError, IndexError):
+            return False
+        return re.search(r"/mongodb-kubernetes(@|:|$)", image) is not None
 
     def showMongoDependencyUpdateNotice(self, currentMongoVersion: str, targetMongoVersion: str) -> None:
         """Print a highlighted notice about an upcoming MongoDB major-version update.
