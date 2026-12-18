@@ -104,6 +104,17 @@ class TestArgumentParser:
         args = parser.parse_args(["--mas-instance-ids", "inst1,inst2"])
         assert args.mas_instance_ids == "inst1,inst2"
 
+    def test_parser_accepts_sls_namespaces(self):
+        """Test that --sls-namespaces accepts comma-separated list.
+
+        GIVEN argument parser
+        WHEN --sls-namespaces is provided with comma-separated values
+        THEN sls_namespaces is set correctly.
+        """
+        parser = mustGatherArgParser
+        args = parser.parse_args(["--sls-namespaces", "mas-inst1-sls,mas-inst2-sls"])
+        assert args.sls_namespaces == "mas-inst1-sls,mas-inst2-sls"
+
     def test_parser_accepts_mas_app_ids(self):
         """Test that --mas-app-ids accepts comma-separated list.
 
@@ -283,7 +294,7 @@ class TestCollectorsFlag:
         """
         parser = mustGatherArgParser
         args = parser.parse_args([])
-        expected = "ocp,db2,kafka,mongodb,cp4d,cert-manager,grafana,sls,mas,rhoai,aiservice,lic,pipelines,amlen"
+        expected = "ocp,db2,kafka,mongodb,cp4d,cert-manager,grafana,sls,mas,rhoai,aiservice,lic,pipelines,amlen,servicemesh"
         assert args.collectors == expected
 
     def test_parser_collectors_single_collector(self):

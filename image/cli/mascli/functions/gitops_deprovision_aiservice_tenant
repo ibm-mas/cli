@@ -26,7 +26,14 @@ ibm_aiservice_tenant(required):
       --sm-aws-secret-region ${TEXT_RESET}SM_AWS_REGION${TEXT_RESET}                                         AWS Region
       --sm-aws-access-key ${TEXT_RESET}SM_AWS_ACCESS_KEY${TEXT_RESET}                                        AWS Access key ID
       --sm-aws-secret-key ${TEXT_RESET}SM_AWS_SECRET_ACCESS_KEY${TEXT_RESET}                                 AWS Secreat Access key ID
+      --delete-secrets ${COLOR_YELLOW}DELETE_SECRETS${TEXT_RESET}                                             Delete the tenant's secrets from Secrets Manager once Instana reports no pods left in the tenant namespace (default: false)
 
+Secrets deletion:
+  --delete-secrets true relies on Instana: INSTANA_URL and INSTANA_TOKEN must be set, as the secrets are only purged once
+  Instana reports no pods left in the tenant namespace. If it cannot confirm this, the secrets are preserved and the command fails.
+  --delete-secrets true is only valid when auto_delete is true for the tenant (in its ibm-aiservice-tenant.yaml), otherwise
+  the secrets would be deleted while the application still exists in ArgoCD and would no longer render. If auto_delete is
+  false, nothing is deleted and the command fails.
 
 Automatic GitHub Push (Optional):
   -P, --github-push ${COLOR_YELLOW}GITHUB_PUSH${TEXT_RESET}                                                  Enable automatic push to GitHub
@@ -50,6 +57,7 @@ function gitops_deprovision_aiservice_tenant_noninteractive() {
 
   # adding default values 
   export REGION_ID=${REGION_ID:-${SM_AWS_REGION}}
+  export DELETE_SECRETS=${DELETE_SECRETS:-"false"}
 
   while [[ $# -gt 0 ]]
   do
@@ -91,6 +99,10 @@ function gitops_deprovision_aiservice_tenant_noninteractive() {
         export TENANT_ID=$1 && shift
         ;;
 
+        --delete-secrets)
+        export DELETE_SECRETS=$1 && shift
+        ;;
+
       # Automatic GitHub Push
       -P|--github-push)
         export GITHUB_PUSH=true
@@ -123,6 +135,9 @@ function gitops_deprovision_aiservice_tenant_noninteractive() {
         ;;
       esac
   done
+
+  # An empty value (e.g. --delete-secrets "" from an unset pipeline param) must behave like the default
+  export DELETE_SECRETS=${DELETE_SECRETS:-"false"}
 
   [[ -z "$GITOPS_WORKING_DIR" ]] && gitops_deprovision_aiservice_tenant_help "GITOPS_WORKING_DIR is not set"
   [[ -z "$ACCOUNT_ID" ]] && gitops_deprovision_aiservice_tenant_help "ACCOUNT_ID is not set"
@@ -204,29 +219,12 @@ function gitops_deprovision_aiservice_tenant() {
   # -- aiservice
   
   echo_reset_dim "AI Service Instance ID ................. ${COLOR_MAGENTA}${AISERVICE_INSTANCE_ID}"
-   
-  echo_reset_dim "tenant ID .................................... ${COLOR_MAGENTA}${TENANT_ID}"
+  echo_reset_dim "Tenant ID .............................. ${COLOR_MAGENTA}${TENANT_ID}"
+  echo_reset_dim "Delete Secrets ......................... ${COLOR_MAGENTA}${DELETE_SECRETS}" 
   
-  echo -e "login aws"
-
- AVP_TYPE=aws  # Support for IBM will be added later
-  sm_login
-
-  # Created for tenant secrets
-  echo "Finding Secrets for Tenant Deprovision"
-  TENANT_SECRETS=($(sm_list_tenant_secrets ${ACCOUNT_ID} ${CLUSTER_ID} ${AISERVICE_INSTANCE_ID} ${TENANT_ID}))
-  PATTERN='^[^\/]+\/[^\/]+\/[^\/]+\/'${TENANT_ID}'\/[^\/]+$'
-  echo $PATTERN
-  for SECRET_NAME in "${TENANT_SECRETS[@]}"; do
-    echo "Checking secret ${SECRET_NAME} for pattern"
-    if [[ "$SECRET_NAME" =~ $PATTERN ]]; then
-      export TENANT_SECRET_NAME=${SECRET_NAME}
-      echo "Delete $TENANT_SECRET_NAME from Secrets Manager"
-      sm_delete_secret $TENANT_SECRET_NAME
-    fi 
-  done
-
-  # finally push them into the git repo
+  # Step 1: Remove tenant manifest configuration files and push to GitOps repo
+  # NOTE: AWS Secrets are intentionally NOT deleted here to ensure ArgoCD Vault Plugin (AVP)
+  # renders cleanly during the ArgoCD teardown and tenant operator finalizer execution.
 
     if [ -z $GIT_SSH ]; then
       export GIT_SSH=false
@@ -241,14 +239,27 @@ function gitops_deprovision_aiservice_tenant() {
     fi
 
 
+    # Validation: secrets may only be deleted when ArgoCD prunes the tenant (auto_delete: true). Otherwise the secrets
+    # would be removed while the application still exists in ArgoCD, which would then fail to render. Stop before deleting anything.
+    if [[ "$DELETE_SECRETS" == "true" ]]; then
+      TENANT_CONFIG_FILE=${GITOPS_CLUSTER_DIR}/ibm-aiservice-tenant.yaml
+      if [[ ! -f "$TENANT_CONFIG_FILE" ]] || ! grep -Eiq "^[[:space:]]+auto_delete:[[:space:]]*\"?true\"?[[:space:]]*$" "$TENANT_CONFIG_FILE"; then
+        echo "ERROR: delete-secrets is true but auto_delete is not true for tenant ${TENANT_ID} (${TENANT_CONFIG_FILE})."
+        echo "Set auto_delete: true for the tenant, or run with --delete-secrets false. Nothing was deleted."
+        exit 1
+      fi
+    fi
+
     # Generate ArgoApps
     # ---------------------------------------------------------------------------
     echo
     echo_h2 "Deleting application configuration files"
-    echo "- Deleting aiservice tenant"
+    echo "- Deleting aiservice tenant manifests for ${TENANT_ID}"
    
-   rm -rf ${GITOPS_CLUSTER_DIR}/ibm-aiservice-tenant-base.yaml
-   rm -rf ${GITOPS_CLUSTER_DIR}/ibm-aiservice-tenant.yaml
+    rm -rf ${GITOPS_CLUSTER_DIR}/ibm-aiservice-tenant-base.yaml
+    rm -rf ${GITOPS_CLUSTER_DIR}/ibm-aiservice-tenant.yaml
+    rm -rf ${GITOPS_CLUSTER_DIR}
+
     if [ "$GITHUB_PUSH" == "true" ]; then
       echo
       echo_h2 "Commit and push changes to GitHub repo $GITHUB_ORG $GITHUB_REPO"
@@ -256,4 +267,40 @@ function gitops_deprovision_aiservice_tenant() {
       remove_git_repo_clone $GITOPS_WORKING_DIR/$GITHUB_REPO
     fi
 
+    # Step 2: Delete Secrets only if explicitly enabled (e.g. called in post-cleanup step)
+    if [[ "$DELETE_SECRETS" == "true" ]]; then
+      # Only purge once Instana reports no pods left in the tenant namespace (totalHits == 0). The namespace object itself is not checked.
+      # The script exits non-zero on timeout/errors, which aborts here and leaves the secrets intact.
+      echo
+      echo_h2 "Verifying no pods remain in the tenant namespace via Instana for ${TENANT_ID}"
+      CLUSTER_NAME=${CLUSTER_ID} python3 /opt/app-root/src/gitops-aiservice-verify-deprovision-tenant.py || {
+        echo "Could not verify that no pods remain in the tenant namespace, secrets are preserved in AWS Secrets Manager"
+        exit 1
+      }
+
+      echo
+      echo_h2 "Purging Secrets from AWS Secrets Manager for ${TENANT_ID}"
+      AVP_TYPE=aws
+      sm_login
+
+      TENANT_SECRETS=($(sm_list_tenant_secrets ${ACCOUNT_ID} ${CLUSTER_ID} ${AISERVICE_INSTANCE_ID} ${TENANT_ID}))
+      PATTERN='^[^\/]+\/[^\/]+\/[^\/]+\/'${TENANT_ID}'(\/.*)?$'
+      echo "Matching pattern: $PATTERN"
+      for SECRET_NAME in "${TENANT_SECRETS[@]}"; do
+        if [[ "$SECRET_NAME" =~ $PATTERN ]]; then
+          echo "Deleting ${SECRET_NAME} from Secrets Manager"
+          sm_delete_secret $SECRET_NAME
+        fi
+      done
+
+      # The tenant PostSync job (08-aiservice-postsyncjob.yaml) stores the tenant API key in a secret named after
+      # the tenant namespace: <account>/<cluster>/<instance>/<tenantNamespace>. It is not under <tenant_id>/, so
+      # the pattern above does not match it and it is deleted by its exact name here.
+      NAMESPACE_SECRET="${ACCOUNT_ID}${DELIMIITER}${CLUSTER_ID}${DELIMIITER}${AISERVICE_INSTANCE_ID}${DELIMIITER}aiservice-${AISERVICE_INSTANCE_ID}-${TENANT_ID}"
+      echo "Deleting ${NAMESPACE_SECRET} from Secrets Manager"
+      sm_delete_secret "${NAMESPACE_SECRET}"
+    else
+      echo
+      echo_h2 "Preserving Secrets in AWS Secrets Manager (DELETE_SECRETS=${DELETE_SECRETS})"
+    fi
 }

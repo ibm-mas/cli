@@ -226,7 +226,6 @@ INSTALL_COMMAND_ARGS = [
     CommandArg(dest="mas_app_settings_secondary_langs", when=_installManage),
     CommandArg(dest="mas_app_settings_server_timezone", when=_installManage),
     CommandArg(dest="mas_manage_attachments_provider", when=_installManage),
-    CommandArg(dest="mas_manage_attachment_configuration_mode", when=_installManage),
     CommandArg(
         dest="mas_appws_bindings_health_wsl_flag", const=True, when=lambda app: _installManage(app) and _isTrue("mas_appws_bindings_health_wsl_flag")(app)
     ),
@@ -386,6 +385,10 @@ INSTALL_COMMAND_ARGS = [
     CommandArg(dest="approval_visualinspection"),
     CommandArg(dest="approval_facilities"),
     CommandArg(dest="approval_aiservice"),
+    # OLM Install Plan Approval
+    # -----------------------------------------------------------------------------
+    CommandArg(dest="olm_approval_mode"),
+    CommandArg(dest="olm_approval_timeout"),
     # Slack
     # -----------------------------------------------------------------------------
     CommandArg(dest="slack_channel"),

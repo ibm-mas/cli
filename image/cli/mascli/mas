@@ -101,6 +101,7 @@ mkdir -p $CONFIG_DIR
 . $CLI_DIR/functions/gitops_odh
 . $CLI_DIR/functions/gitops_deprovision_rhoai
 . $CLI_DIR/functions/gitops_rhoai
+. $CLI_DIR/functions/gitops_aiservice_utils
 . $CLI_DIR/functions/gitops_aiservice
 . $CLI_DIR/functions/gitops_aiservice_tenant
 . $CLI_DIR/functions/gitops_deprovision_aiservice_tenant
@@ -357,6 +358,16 @@ case $1 in
     shift
     # Run the new Python-based restore
     mas-cli restore "$@"
+    ;;
+
+  db2ucluster-migration)
+    echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" >> $LOGFILE
+    echo "!! db2ucluster-migration                                                     !!" >> $LOGFILE
+    echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" >> $LOGFILE
+    echo "${TEXT_UNDERLINE}IBM Maximo Application Suite DB2 Migration Manager (v${VERSION})${TEXT_RESET}"
+    echo "Powered by ${COLOR_CYAN}${TEXT_UNDERLINE}https://github.com/ibm-mas/ansible-devops/${TEXT_RESET} and ${COLOR_CYAN}${TEXT_UNDERLINE}https://tekton.dev/${TEXT_RESET}"
+    shift
+    mas-cli db2ucluster-migration "$@"
     ;;
 
   gitops-bootstrap)

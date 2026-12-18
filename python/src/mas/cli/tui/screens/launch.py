@@ -12,18 +12,11 @@
 
 from typing import Any, Callable, List, Optional
 
-try:
-    import pyperclip
-except ModuleNotFoundError:
-    # pyperclip is only used for the Copy URL button — the TUI remains
-    # fully functional without it (the button simply does nothing).
-    pyperclip = None
-
 from textual.app import ComposeResult
 from textual.containers import Vertical, VerticalScroll
 from textual.widgets import Button, Label, Static
 
-from mas.cli.common.commandBuilder import copyToClipboard
+from mas.cli.common.commandBuilder import clipboardAvailable, copyToClipboard
 from mas.cli.tui.links import linkText
 from mas.cli.tui.models import WorkflowStep
 from mas.cli.tui.widgets.action_bar import ActionBar
@@ -44,7 +37,9 @@ class LaunchScreen(Vertical):
 
     Auto-starts when start_dynamic_loaders() is called (i.e. when the step
     becomes active, after the user clicks Confirm on the review step).
-    Calls launchUpdate(progressCallback, startCallback) on the app instance.
+    Calls the app's launch method (``launchUpdate`` by default, overridable
+    via the ``launch_method`` constructor argument) with the progress and
+    start callbacks.
 
     All pipeline stages are shown upfront in a sidebar-style step-list.
     Before each stage starts, ``startCallback`` marks it active.  After it
@@ -61,6 +56,11 @@ class LaunchScreen(Vertical):
     submission (with a Copy Command button) — mirroring the CLI's re-print
     at end of run so the command is not lost now the review screen is gone.
 
+    The pipeline is submitted by calling the method named ``launch_method``
+    on the app instance (``launchUpdate`` by default; the upgrade workflow
+    passes ``launchUpgrade``).  Both share the
+    ``launch(progressCallback, startCallback)`` contract described below.
+
     Attributes:
         _mas_app: MAS CLI app instance.
         _step: The WorkflowStep being rendered.
@@ -70,19 +70,31 @@ class LaunchScreen(Vertical):
         _command_builder: Optional ``(mas_app) -> str`` callable rendering the
             equivalent non-interactive command.
         _command: The rendered command once the reference is revealed.
+        _launch_method: Name of the app method that submits the pipeline.
     """
 
-    def __init__(self, mas_app: Any, step: WorkflowStep, step_index: int, command_builder: Optional[Callable] = None) -> None:
+    def __init__(
+        self,
+        mas_app: Any,
+        step: WorkflowStep,
+        step_index: int,
+        command_builder: Optional[Callable] = None,
+        launch_method: str = "launchUpdate",
+    ) -> None:
         """Initialise the launch screen.
 
         Args:
-            mas_app: MAS CLI app instance with a launchUpdate(progressCallback, startCallback) method.
+            mas_app: MAS CLI app instance with a
+                ``launch_method(progressCallback, startCallback)`` method.
             step (WorkflowStep): The launch WorkflowStep.
             step_index (int): Zero-based index in the workflow definition.
             command_builder: Optional callable ``(mas_app) -> str`` rendering the
                 equivalent non-interactive command; when supplied it is shown
                 (with a copy button) after the pipeline is submitted.
                 Defaults to None.
+            launch_method: Name of the app method that submits the pipeline
+                (defaults to "launchUpdate"; the upgrade workflow passes
+                "launchUpgrade").  Defaults to "launchUpdate".
         """
         super().__init__(id=f"step-panel-{step.id}")
         self._mas_app = mas_app
@@ -92,6 +104,7 @@ class LaunchScreen(Vertical):
         self._pipeline_url: Optional[str] = None
         self._command_builder = command_builder
         self._command: str = ""
+        self._launch_method = launch_method
 
     def compose(self) -> ComposeResult:
         """Build the screen: heading, description, step-list, then footer with action buttons.
@@ -101,8 +114,11 @@ class LaunchScreen(Vertical):
             description, StepChecklist, pipeline URL label and (hidden until
             submission succeeds) the non-interactive command reference, then
             a fixed ActionBar (``.action-bar``) with the status row and the
-            Copy URL / Copy Command / Done / Dismiss buttons.  All four
-            buttons are hidden until work completes; revealing them never
+            Copy URL / Copy Command / Done / Dismiss buttons.  The status
+            row is normally empty on this screen (the pipeline URL is shown
+            in the content above and the buttons label themselves); it is
+            only used to report a clipboard failure.  All four buttons are
+            hidden until work completes; revealing them never
             shifts the layout.
         """
         with VerticalScroll(id="launch-content", classes="content-scroll"):
@@ -124,7 +140,7 @@ class LaunchScreen(Vertical):
             )
             yield Static("", id="launch-command-text", classes="command-text")
         yield ActionBar(
-            "View the pipeline run:",
+            "",
             status_id="launch-prompt",
             id="launch-footer",
             buttons=[
@@ -186,24 +202,29 @@ class LaunchScreen(Vertical):
             # the full URL even though the text wraps in a narrow panel.
             url_label.update(linkText(detail))
             url_label.display = True
-            # Store URL and show Copy URL button
+            # Store URL and show Copy URL button (only when a clipboard is
+            # usable — containers/headless machines have none unless
+            # MAS_CLIPBOARD=osc52 is set)
             self._pipeline_url = detail
-            self.query_one("#btn-copy-url", Button).display = True
+            if clipboardAvailable():
+                self.query_one("#btn-copy-url", Button).display = True
             return f"{GLYPH_DONE} {label}"
         return None
 
     def _run_launch(self) -> None:
         """Submit the pipeline in a worker thread.
 
-        Calls launchUpdate(progressCallback, startCallback) on the app.
-        ``startCallback`` marks each stage active before the work runs.
-        ``progressCallback`` marks it completed (or error) after, updating its text.
-        On success, reveals the Done button (and the non-interactive command
-        reference, when a command builder was supplied).  On exception,
-        reveals Dismiss.
+        Calls ``launch_method(progressCallback, startCallback)`` on the app
+        (``launchUpdate`` by default, ``launchUpgrade`` for the upgrade
+        workflow).  ``startCallback`` marks each stage active before the work
+        runs.  ``progressCallback`` marks it completed (or error) after,
+        updating its text.  On success, reveals the Done button (and the
+        non-interactive command reference, when a command builder was
+        supplied).  On exception, reveals Dismiss.
         """
         try:
-            self._mas_app.launchUpdate(
+            launch = getattr(self._mas_app, self._launch_method)
+            launch(
                 progressCallback=lambda label, ok, detail: self.app.call_from_thread(self._checklist().mark_done, label, ok, detail),
                 startCallback=lambda label: self.app.call_from_thread(self._checklist().mark_active, label),
             )
@@ -229,7 +250,8 @@ class LaunchScreen(Vertical):
         self.query_one("#launch-command-text", Static).update(self._command.rstrip("\n"))
         self.query_one("#launch-command-caption", Label).display = True
         self.query_one("#launch-command-text", Static).display = True
-        self.query_one("#btn-copy-command", Button).display = True
+        if clipboardAvailable():
+            self.query_one("#btn-copy-command", Button).display = True
 
     def _mark_error(self, message: str) -> None:
         """Mark all still-pending items as error on an unexpected exception.
@@ -247,6 +269,21 @@ class LaunchScreen(Vertical):
         """Reveal the Dismiss button after a failed pipeline submission."""
         self.query_one("#btn-dismiss-error", Button).display = True
 
+    def _copyAndFlash(self, button: Button, text: str) -> None:
+        """Copy text to the clipboard, flashing the button on success.
+
+        Uses the shared copyToClipboard helper (which honours the
+        ``MAS_CLIPBOARD`` environment variable).  "Copied!" is only shown
+        when the copy actually succeeded; a failure is reported in the
+        action-bar status row instead.
+        """
+        if copyToClipboard(text):
+            original_label = button.label
+            button.label = "Copied!"
+            self.set_timer(2.0, lambda: setattr(button, "label", original_label))
+        else:
+            self.query_one("#launch-footer", ActionBar).set_status("Clipboard is not available in this environment")
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """Handle Copy URL, Copy Command, Done and Dismiss buttons.
 
@@ -255,23 +292,10 @@ class LaunchScreen(Vertical):
         """
         if event.button.id == "btn-copy-url":
             if self._pipeline_url:
-                try:
-                    pyperclip.copy(self._pipeline_url)
-                    # Provide visual feedback by temporarily updating button text
-                    button = event.button
-                    original_label = button.label
-                    button.label = "Copied!"
-                    self.set_timer(2.0, lambda: setattr(button, "label", original_label))
-                except Exception:
-                    # If clipboard fails, silently ignore (pyperclip may not be available on all systems)
-                    pass
+                self._copyAndFlash(event.button, self._pipeline_url)
         elif event.button.id == "btn-copy-command":
             if self._command:
-                copyToClipboard(self._command)
-                button = event.button
-                original_label = button.label
-                button.label = "Copied!"
-                self.set_timer(2.0, lambda: setattr(button, "label", original_label))
+                self._copyAndFlash(event.button, self._command)
         elif event.button.id == "btn-done":
             self.app.exit(0)
         elif event.button.id == "btn-dismiss-error":

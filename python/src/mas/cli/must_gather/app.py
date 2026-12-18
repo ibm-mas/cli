@@ -283,7 +283,7 @@ class MustGatherApp(BaseApp):
             CollectionPlan: Complete plan with all collection tasks organized into groups
         """
         from .collection_plan import CollectionPlan
-        from .dependencies import kafka, mongodb, grafana, cert_manager, db2, cp4d, rhoai
+        from .dependencies import kafka, mongodb, grafana, cert_manager, db2, cp4d, rhoai, servicemesh
 
         # Type assertion: dynClient is guaranteed to be non-None by connect()
         assert self.dynamicClient is not None, "Kubernetes client must be initialized before planning collection"
@@ -382,6 +382,18 @@ class MustGatherApp(BaseApp):
         else:
             logger.debug("Skipping CP4D collection (not in collectors list)")
 
+        # Service Mesh
+        if "servicemesh" in enabledCollectors:
+            servicemesh.addServiceMeshToCollectionPlan(
+                plan=plan,
+                dynClient=self.dynamicClient,
+                outputDir=outputDir,
+                noLogs=parsedArgs.no_logs,
+                ibmCRDs=self.ibmCRDsList,
+            )
+        else:
+            logger.debug("Skipping ServiceMesh collection (not in collectors list)")
+
         # Red Hat OpenShift AI
         if "rhoai" in enabledCollectors:
             rhoai.addRHOAIToCollectionPlan(
@@ -397,14 +409,20 @@ class MustGatherApp(BaseApp):
         # SLS
         if "sls" in enabledCollectors:
             masInstanceIds = parsedArgs.mas_instance_ids.split(",") if parsedArgs.mas_instance_ids else None
-            sls.addSLSToCollectionPlan(
-                plan=plan,
-                dynClient=self.dynamicClient,
-                outputDir=outputDir,
-                noLogs=parsedArgs.no_logs,
-                ibmCRDs=self.ibmCRDsList,
-                masInstanceIds=masInstanceIds,
-            )
+            slsNamespaceFilter = parsedArgs.sls_namespaces.split(",") if isinstance(getattr(parsedArgs, "sls_namespaces", None), str) else None
+            try:
+                sls.addSLSToCollectionPlan(
+                    plan=plan,
+                    dynClient=self.dynamicClient,
+                    outputDir=outputDir,
+                    noLogs=parsedArgs.no_logs,
+                    ibmCRDs=self.ibmCRDsList,
+                    masInstanceIds=masInstanceIds,
+                    slsNamespaceFilter=slsNamespaceFilter,
+                )
+            except sls.SLSNotFoundError as e:
+                # SLS is skipped, but the other collectors still run (e.g. MAS with an external SLS)
+                logger.error(f"❌ SLS not collected: {e}")
         else:
             logger.debug("Skipping SLS collection (not in collectors list)")
 
