@@ -437,6 +437,10 @@ spec:
         - name: artifactory_repository
           value: $(params.artifactory_repository)
 
+        # Archive splitting
+        - name: archive_split_size
+          value: $(params.archive_split_size)
+
       taskRef:
         kind: Task
         name: mas-devops-upload-backup-archive
