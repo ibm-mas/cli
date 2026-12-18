@@ -176,7 +176,7 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
           <td><span style="font-weight: bold">4.18 - 4.22</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
           <td>5.4.0</td>
           <td>7.0 - 8.0</td>
-          <td>latest</td>
+          <td>23.21.0</td>
         </tr>
         <tr>
           <td><span style="font-weight: bold">v9-261029</span><br/><a href="v9-261029-amd64/">amd64</a> | <a href="v9-261029-s390x/">s390x</a> | <a href="v9-261029-ppc64le/">ppc64le</a></td>
@@ -184,7 +184,7 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
           <td><span style="font-weight: bold">4.18 - 4.22</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
           <td>5.4.0</td>
           <td>7.0 - 8.0</td>
-          <td>latest</td>
+          <td>23.18.0</td>
         </tr>
         <tr>
           <td><span style="font-weight: bold">v9-261007</span><br/><a href="v9-261007-amd64/">amd64</a> | <a href="v9-261007-s390x/">s390x</a> | <a href="v9-261007-ppc64le/">ppc64le</a></td>
@@ -192,7 +192,7 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
           <td><span style="font-weight: bold">4.18 - 4.22</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
           <td>5.3.1</td>
           <td>7.0 - 8.0</td>
-          <td>latest</td>
+          <td>23.14.0</td>
         </tr>
         <tr>
           <td><span style="font-weight: bold">v9-260924</span><br/><a href="v9-260924-amd64/">amd64</a> | <a href="v9-260924-s390x/">s390x</a> | <a href="v9-260924-ppc64le/">ppc64le</a></td>
@@ -200,7 +200,7 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
           <td><span style="font-weight: bold">4.18 - 4.22</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
           <td>5.3.1</td>
           <td>7.0 - 8.0</td>
-          <td>latest</td>
+          <td>23.13.0</td>
         </tr>
         <tr>
           <td><span style="font-weight: bold">v9-260827</span><br/><a href="v9-260827-amd64/">amd64</a> | <a href="v9-260827-s390x/">s390x</a> | <a href="v9-260827-ppc64le/">ppc64le</a></td>
@@ -208,7 +208,7 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
           <td><span style="font-weight: bold">4.16 - 4.22</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
           <td>5.3.1</td>
           <td>7.0 - 8.0</td>
-          <td>latest</td>
+          <td>23.8.0</td>
         </tr>
         <tr>
           <td><span style="font-weight: bold">v9-260730</span><br/><a href="v9-260730-amd64/">amd64</a> | <a href="v9-260730-s390x/">s390x</a> | <a href="v9-260730-ppc64le/">ppc64le</a></td>
@@ -216,7 +216,7 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
           <td><span style="font-weight: bold">4.16 - 4.21</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
           <td>5.2.0</td>
           <td>7.0 - 8.0</td>
-          <td>latest</td>
+          <td>23.5.1</td>
         </tr>
         <tr>
           <td><span style="font-weight: bold">v9-260625</span><br/><a href="v9-260625-amd64/">amd64</a> | <a href="v9-260625-s390x/">s390x</a> | <a href="v9-260625-ppc64le/">ppc64le</a></td>
