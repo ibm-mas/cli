@@ -43,8 +43,8 @@ VPN — On-Premises Appliance:
 VPN — Tunnel Configuration (optional):
       --tunnel1-inside-cidr     ${COLOR_YELLOW}TUNNEL1_INSIDE_CIDR${TEXT_RESET}           Tunnel 1 inside /30 CIDR
       --tunnel2-inside-cidr     ${COLOR_YELLOW}TUNNEL2_INSIDE_CIDR${TEXT_RESET}           Tunnel 2 inside /30 CIDR
-      --tunnel1-psk             ${COLOR_YELLOW}TUNNEL1_PSK${TEXT_RESET}                   Tunnel 1 pre-shared key (blank = auto-generate)
-      --tunnel2-psk             ${COLOR_YELLOW}TUNNEL2_PSK${TEXT_RESET}                   Tunnel 2 pre-shared key (blank = auto-generate)
+      --tunnel1-psk             ${COLOR_YELLOW}TUNNEL1_PSK${TEXT_RESET}                   Tunnel 1 pre-shared key (blank = generated on first deploy)
+      --tunnel2-psk             ${COLOR_YELLOW}TUNNEL2_PSK${TEXT_RESET}                   Tunnel 2 pre-shared key (blank = generated on first deploy)
 
 DB2 Access Endpoints (Clusters -> Instances -> Apps):
       --params-file             ${COLOR_YELLOW}PARAMS_FILE${TEXT_RESET}                   Path to vpn.yaml (e.g. saas-envs/s2svpn/<customer>/vpn.yaml).
@@ -371,6 +371,59 @@ function gitops_s2svpn() {
     exit 1
   fi
 
+  # ── Check whether the stack already exists BEFORE the plan step ───────────────
+  # Must be done first: aws cloudformation deploy --no-execute-changeset creates
+  # the stack in REVIEW_IN_PROGRESS state even for brand-new stacks, so checking
+  # after the plan would always find the stack and incorrectly branch to update-stack.
+  echo
+  echo_h2 "Checking if CloudFormation stack exists: ${STACK_NAME}"
+  STACK_STATUS=$(aws cloudformation describe-stacks \
+    --stack-name "${STACK_NAME}" \
+    --region "${AWS_REGION}" \
+    --query 'Stacks[0].StackStatus' \
+    --output text 2>/dev/null)
+  echo "  Stack status: ${STACK_STATUS:-<not found>}"
+
+  # ── Pre-shared keys (mirrors Terraform random_password) ─────────────────────
+  # User-supplied PSKs are used as is. Blank ones are generated here on the first
+  # deploy; on later deploys the PSK already stored in the stack's Secrets Manager
+  # secret is reused, so an update never changes a live tunnel key.
+  PSK_OUTPUT_KEYS=(SecretTunnel1PskName SecretTunnel2PskName)
+  for i in 1 2; do
+    psk_var="TUNNEL${i}_PSK"
+    [[ -n "${!psk_var}" ]] && continue
+    existing_psk=""
+    if [[ -n "${STACK_STATUS}" && "${STACK_STATUS}" != "None" && "${STACK_STATUS}" != "REVIEW_IN_PROGRESS" ]]; then
+      secret_name=$(aws cloudformation describe-stacks \
+        --stack-name "${STACK_NAME}" \
+        --region "${AWS_REGION}" \
+        --query "Stacks[0].Outputs[?OutputKey=='${PSK_OUTPUT_KEYS[$((i-1))]}'].OutputValue" \
+        --output text 2>/dev/null)
+      if [[ -n "${secret_name}" && "${secret_name}" != "None" ]]; then
+        secret_json=$(aws secretsmanager get-secret-value \
+          --secret-id "${secret_name}" \
+          --region "${AWS_REGION}" \
+          --query SecretString \
+          --output text) || {
+          echo_warning "Unable to read the existing tunnel ${i} PSK from secret ${secret_name}."
+          echo_warning "Set TUNNEL${i}_PSK explicitly to avoid changing the live tunnel key."
+          exit 1
+        }
+        existing_psk=$(echo "${secret_json}" | jq -r '.psk // empty')
+        # Stacks created before PSK generation hold a placeholder, not a real key
+        [[ "${existing_psk}" == REPLACE_WITH_* ]] && existing_psk=""
+      fi
+    fi
+    if [[ -n "${existing_psk}" ]]; then
+      echo "  Tunnel ${i} PSK: reusing the key stored in Secrets Manager"
+    else
+      # 32 chars from [A-Za-z0-9._]; first char is a letter (AWS rejects a leading 0)
+      existing_psk="$(LC_ALL=C tr -dc 'A-Za-z' < /dev/urandom | head -c 1)$(LC_ALL=C tr -dc 'A-Za-z0-9._' < /dev/urandom | head -c 31)"
+      echo "  Tunnel ${i} PSK: generated a new key"
+    fi
+    export "${psk_var}=${existing_psk}"
+  done
+
   # ── Build parameter arrays ───────────────────────────────────────────────────
   # DEPLOY_PARAMS: Key=Value format for `aws cloudformation deploy --parameter-overrides`
   # STACK_PARAMS:  ParameterKey=K,ParameterValue=V format for create-stack / update-stack
@@ -431,19 +484,6 @@ function gitops_s2svpn() {
     "ParameterKey=AdditionalTagKey2,ParameterValue=${ADDITIONAL_TAG_KEY2}"
     "ParameterKey=AdditionalTagValue2,ParameterValue=${ADDITIONAL_TAG_VALUE2}"
   )
-
-  # ── Check whether the stack already exists BEFORE the plan step ───────────────
-  # Must be done first: aws cloudformation deploy --no-execute-changeset creates
-  # the stack in REVIEW_IN_PROGRESS state even for brand-new stacks, so checking
-  # after the plan would always find the stack and incorrectly branch to update-stack.
-  echo
-  echo_h2 "Checking if CloudFormation stack exists: ${STACK_NAME}"
-  STACK_STATUS=$(aws cloudformation describe-stacks \
-    --stack-name "${STACK_NAME}" \
-    --region "${AWS_REGION}" \
-    --query 'Stacks[0].StackStatus' \
-    --output text 2>/dev/null)
-  echo "  Stack status: ${STACK_STATUS:-<not found>}"
 
   # ── PLAN: create changeset without executing — review before apply ────────────
   echo
@@ -553,6 +593,52 @@ function gitops_s2svpn() {
     fi
   fi
 
+  # ── Accept the endpoint connections (aws_vpc_endpoint_connection_accepter) ────
+  # Same as Terraform: a direct API call against the endpoint service. Needs
+  # ec2:AcceptVpcEndpointConnections on the provider account (same account here).
+  # Idempotent: only connections in pendingAcceptance are touched.
+  echo
+  echo_h2 "Accepting VPC endpoint connections"
+  ACCEPT_FAILED=0
+  ENDPOINT_IDS=$(aws cloudformation describe-stack-resources \
+    --stack-name "${STACK_NAME}" \
+    --region "${AWS_REGION}" \
+    --query "StackResources[?ResourceType=='AWS::EC2::VPCEndpoint'].PhysicalResourceId" \
+    --output text)
+  for ENDPOINT_ID in ${ENDPOINT_IDS}; do
+    ENDPOINT_INFO=$(aws ec2 describe-vpc-endpoints \
+      --vpc-endpoint-ids "${ENDPOINT_ID}" \
+      --region "${AWS_REGION}" \
+      --query 'VpcEndpoints[0].[State,ServiceName]' \
+      --output text)
+    ENDPOINT_STATE=$(echo "${ENDPOINT_INFO}" | awk '{print $1}')
+    ENDPOINT_SERVICE=$(echo "${ENDPOINT_INFO}" | awk '{print $2}')
+    if [[ "${ENDPOINT_STATE}" != "pendingAcceptance" ]]; then
+      echo "  ${ENDPOINT_ID}: ${ENDPOINT_STATE} — nothing to accept"
+      continue
+    fi
+    SERVICE_ID=$(aws ec2 describe-vpc-endpoint-service-configurations \
+      --filters "Name=service-name,Values=${ENDPOINT_SERVICE}" \
+      --region "${AWS_REGION}" \
+      --query 'ServiceConfigurations[0].ServiceId' \
+      --output text)
+    if [[ -z "${SERVICE_ID}" || "${SERVICE_ID}" == "None" ]]; then
+      echo_warning "${ENDPOINT_ID}: endpoint service ${ENDPOINT_SERVICE} is not in this account — accept it from the provider account"
+      ACCEPT_FAILED=1
+      continue
+    fi
+    if aws ec2 accept-vpc-endpoint-connections \
+      --service-id "${SERVICE_ID}" \
+      --vpc-endpoint-ids "${ENDPOINT_ID}" \
+      --region "${AWS_REGION}" \
+      --no-cli-pager; then
+      echo "  ${ENDPOINT_ID}: accepted on ${SERVICE_ID}"
+    else
+      echo_warning "${ENDPOINT_ID}: failed to accept on ${SERVICE_ID}"
+      ACCEPT_FAILED=1
+    fi
+  done
+
   # ── Print stack outputs ───────────────────────────────────────────────────────
   echo
   echo_h2 "Stack Outputs"
@@ -562,5 +648,5 @@ function gitops_s2svpn() {
     --query 'Stacks[0].Outputs' \
     --output table
 
-  exit 0
+  exit ${ACCEPT_FAILED}
 }

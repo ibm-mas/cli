@@ -62,6 +62,7 @@ Resources:
         - Key: ManagedBy
           Value: "CloudFormation"
 {{- common_tags() }}
+
 {%- for instance in cluster.Instances %}
 {%- for app in instance.Apps %}
 {%- set aid = lid(app.AppKey) %}
