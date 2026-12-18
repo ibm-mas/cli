@@ -31,6 +31,27 @@ upgradeArgParser = argparse.ArgumentParser(
 masArgGroup = upgradeArgParser.add_argument_group("MAS Instance Selection")
 masArgGroup.add_argument("--aiservice-instance-id", required=False, help="The AI Service Instance ID to be upgraded")
 
+llmArgGroup = upgradeArgParser.add_argument_group("LLM Provider (optional, merged into the existing tenant secrets)")
+llmArgGroup.add_argument(
+    "--llm-provider", dest="aiservice_llm_provider", required=False, help="Name of the LLM provider to switch to, for example 'geap' or 'aws-bedrock-mantle'"
+)
+llmArgGroup.add_argument(
+    "--llm-api-format",
+    dest="aiservice_llm_api_format",
+    required=False,
+    help="API format the LLM provider speaks, for example 'openai' (used together with --llm-provider)",
+)
+llmArgGroup.add_argument(
+    "--watsonxai-url",
+    dest="aiservice_watsonxai_url",
+    required=False,
+    help="Base URL of the LLM provider endpoint, stored in the existing wx_url key (used together with --llm-provider)",
+)
+llmArgGroup.add_argument("--llm-model-id", dest="aiservice_llm_model_id", required=False, help="Model ID to use with the LLM provider")
+llmArgGroup.add_argument("--llm-client-id", dest="aiservice_llm_client_id", required=False, help="OAuth client ID for the LLM provider")
+llmArgGroup.add_argument("--llm-client-secret", dest="aiservice_llm_client_secret", required=False, help="OAuth client secret for the LLM provider")
+llmArgGroup.add_argument("--llm-refresh-token", dest="aiservice_llm_refresh_token", required=False, help="OAuth refresh token for the LLM provider")
+
 otherArgGroup = upgradeArgParser.add_argument_group("More")
 otherArgGroup.add_argument(
     "--skip-pre-check",

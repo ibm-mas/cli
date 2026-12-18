@@ -290,6 +290,12 @@ INSTALL_COMMAND_ARGS = [
     CommandArg(dest="aiservice_watsonxai_username", when=_attrTruthy("installAIService")),
     CommandArg(dest="aiservice_watsonxai_version", when=_attrTruthy("installAIService")),
     CommandArg(dest="aiservice_watsonxai_on_prem", when=_attrTruthy("installAIService")),
+    CommandArg(dest="aiservice_llm_provider", when=_attrTruthy("installAIService")),
+    CommandArg(dest="aiservice_llm_api_format", when=_attrTruthy("installAIService")),
+    CommandArg(dest="aiservice_llm_model_id", when=_attrTruthy("installAIService")),
+    CommandArg(dest="aiservice_llm_client_id", when=_attrTruthy("installAIService")),
+    CommandArg(dest="aiservice_llm_client_secret", env_var="AISERVICE_LLM_CLIENT_SECRET", when=_attrTruthy("installAIService")),
+    CommandArg(dest="aiservice_llm_refresh_token", env_var="AISERVICE_LLM_REFRESH_TOKEN", when=_attrTruthy("installAIService")),
     CommandArg(dest="install_minio_aiservice", const=True, when=lambda app: _attrTruthy("installAIService")(app) and _ne("minio_root_user", "")(app)),
     CommandArg(dest="minio_root_user", env_var="MINIO_ROOT_USER", when=lambda app: _attrTruthy("installAIService")(app) and _ne("minio_root_user", "")(app)),
     CommandArg(

@@ -2106,6 +2106,24 @@ class InstallApp(
                 self.promptForString("Watsonxai Username (optional)", "aiservice_watsonxai_username")
                 self.promptForString("Watsonxai Version (optional)", "aiservice_watsonxai_version")
 
+            self.printH1("LLM Provider Integration")
+            self.printDescription(
+                [
+                    "Optionally configure credentials for an LLM provider other than watsonx.ai, for example Google GEAP.",
+                    "These are stored in the same tenant secret as the watsonx.ai credentials, so both can be configured.",
+                    "",
+                    "The OAuth client ID, client secret, refresh token and base URL must all be provided together.",
+                    "",
+                ]
+            )
+            if self.yesOrNo("Configure an additional LLM provider"):
+                self.promptForString("LLM provider, e.g. geap (optional)", "aiservice_llm_provider")
+                self.promptForString("LLM API format, e.g. openai (optional)", "aiservice_llm_api_format")
+                self.promptForString("LLM model ID (optional)", "aiservice_llm_model_id")
+                self.promptForString("LLM OAuth client ID", "aiservice_llm_client_id")
+                self.promptForString("LLM OAuth client secret", "aiservice_llm_client_secret", isPassword=True)
+                self.promptForString("LLM OAuth refresh token", "aiservice_llm_refresh_token", isPassword=True)
+
             self.printH1("RSL Integration")
             self.printDescription(
                 [
