@@ -545,6 +545,18 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/v9-261217-amd64/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/v9-261217-ppc64le/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/v9-261217-s390x/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/analyticsengine-operator/1.0.1/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
@@ -946,6 +958,10 @@
     </url>
     <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/db2u-operator/120105.0.3/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/db2u-operator/120105.0.4/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
@@ -3465,6 +3481,10 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas/9.0.37/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas/9.0.4/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
@@ -3593,6 +3613,10 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas/9.1.31/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas/9.1.4/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
@@ -3658,6 +3682,10 @@
     </url>
     <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas/9.2.11/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas/9.2.12/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
@@ -4793,6 +4821,10 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-manage/9.0.36/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-manage/9.0.5/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
@@ -4901,6 +4933,10 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-manage/9.1.29/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-manage/9.1.3/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
@@ -4986,6 +5022,10 @@
     </url>
     <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-manage/9.2.7/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-manage/9.2.8/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
@@ -5225,6 +5265,10 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-monitor/9.0.30/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-monitor/9.0.4/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
@@ -5293,6 +5337,10 @@
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-monitor/9.1.19/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-monitor/9.1.2/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
@@ -5354,6 +5402,10 @@
     </url>
     <url>
          <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-monitor/9.2.7/</loc>
+         <lastmod>2026-12-18</lastmod>
+    </url>
+    <url>
+         <loc>https://ibm-mas.github.io/cli/catalogs/packages/ibm-mas-monitor/9.2.8/</loc>
          <lastmod>2026-12-18</lastmod>
     </url>
     <url>
