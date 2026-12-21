@@ -376,6 +376,9 @@ function gitops_deprovision_aiservice_tenant() {
       echo
       echo_h2 "Commit and push changes to GitHub repo $GITHUB_ORG $GITHUB_REPO"
       save_to_target_git_repo $GITHUB_HOST $GITHUB_ORG $GITHUB_REPO $GIT_BRANCH "${GITOPS_WORKING_DIR}/${GITHUB_REPO}" "${GIT_COMMIT_MSG}"
+      # save_to_target_git_repo leaves the shell inside the clone. Move out before it is deleted or oc/argocd fail with "getwd: no such file or directory"
+      cd /tmp || { echo "Failed to cd to /tmp"; exit 1; }
+
       remove_git_repo_clone $GITOPS_WORKING_DIR/$GITHUB_REPO
     fi
 
