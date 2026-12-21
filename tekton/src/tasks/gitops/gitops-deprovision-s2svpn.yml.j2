@@ -1,0 +1,53 @@
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: gitops-deprovision-s2svpn
+spec:
+  params:
+    # Customer identity
+    - name: CustomerId
+      type: string
+    - name: AccountName
+      type: string
+      default: ''
+    - name: AwsRegion
+      type: string
+
+  stepTemplate:
+    env:
+      - name: CUSTOMER_ID
+        value: $(params.CustomerId)
+      - name: ACCOUNT_NAME
+        value: $(params.AccountName)
+      - name: AWS_REGION
+        value: $(params.AwsRegion)
+
+    envFrom:
+      - configMapRef:
+          name: environment-properties
+          optional: true
+      - secretRef:
+          name: secure-properties
+
+  steps:
+    - name: deprovision-s2svpn
+      args:
+        - |-
+          CMD="mas gitops-deprovision-s2svpn \
+            --customer-id \"${CUSTOMER_ID}\" \
+            --account-name \"${ACCOUNT_NAME:-""}\" \
+            --aws-region \"${AWS_REGION}\""
+
+          echo "Executing: $CMD"
+          eval $CMD
+          exit $?
+      command:
+        - /bin/sh
+        - -c
+      imagePullPolicy: Always
+      image: "quay.io/ibmmas/cli:latest"
+
+  workspaces:
+    - name: configs
+      mountPath: /workspace/gitops-deprovision-s2svpn
