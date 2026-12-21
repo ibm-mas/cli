@@ -80,7 +80,8 @@ spec:
         --github-org "$GITHUB_ORG" \
         --github-repo "$GITHUB_REPO" \
         --git-branch "$GIT_BRANCH" \
-        --delete-secrets "${DELETE_SECRETS:-false}"
+        --delete-secrets "${DELETE_SECRETS:-false}" \
+        --delete-argocd-app "${DELETE_ARGOCD_APP:-true}"
 
         exit $?
       command:
