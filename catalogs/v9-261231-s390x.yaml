@@ -8,5 +8,5 @@ spec:
   publisher: IBM
   description: Static Catalog Source for IBM Maximo Application Suite
   sourceType: grpc
-  image: icr.io/cpopen/ibm-maximo-operator-catalog@sha256:fba1688a48759e523dc638e3bc436d4dd6c6a07e0116bd34756ba564875751b1
+  image: icr.io/cpopen/ibm-maximo-operator-catalog@sha256:950168bec34078e75a563ef19335d7b3c147cacdf8de524080d7bdbd4dc068de
   priority: 90
