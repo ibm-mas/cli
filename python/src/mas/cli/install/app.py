@@ -33,6 +33,8 @@ from ..cli import BaseApp
 from ..gencfg import ConfigGeneratorMixin
 from .argBuilder import installArgBuilderMixin
 from ..common.commandBuilder import offerCommandScript
+from ..common.olmApprovals import DEFAULT_OLM_APPROVAL_TIMEOUT, resolveOlmApprovalMode, resolveOlmApprovalTimeout
+from ..common.storageClasses import StorageClassMixin
 from .argParser import installArgParser
 from .settings import InstallSettingsMixin
 from .summarizer import InstallSummarizerMixin
@@ -44,10 +46,10 @@ from mas.cli.validators import (
     WorkspaceIDFormatValidator,
     WorkspaceNameFormatValidator,
     TimeoutFormatValidator,
-    StorageClassValidator,
     JsonValidator,
     OptimizerInstallPlanValidator,
     BucketPrefixValidator,
+    ListOptionValidator,
     NotEmptyValidator,
     FileExistsValidator,
 )
@@ -95,6 +97,7 @@ class InstallApp(
     InstallSummarizerMixin,
     ConfigGeneratorMixin,
     installArgBuilderMixin,
+    StorageClassMixin,
 ):
     enableKafkaImageProcessor: bool
 
@@ -474,6 +477,53 @@ class InstallApp(
                         self.promptForString("Grafana storage size", "grafana_instance_storage_size", default="10Gi")
 
     @logMethodCall
+    def configOLMApprovals(self) -> None:
+        """Prompt for the OLM install plan approval mode (interactive mode).
+
+        The mode chosen here is how the install sets things up: Manual pauses
+        every role at an install plan awaiting approval (the collection never
+        approves on the user's behalf), Automatic applies install plans
+        without pausing and fails fast on a Manual mismatch. The prompt
+        follows the catalog selection pattern: the options are offered as a
+        completion drop-down, with the default (or a value resolved from the
+        --olm-approval-mode flag / the OLM_APPROVAL_MODE environment
+        variable) pre-filled so pressing enter accepts it.
+        """
+        self.printH1("OLM Install Plan Approval")
+        self.printDescription(
+            [
+                "Manual approval pauses the install at every OLM install plan awaiting your approval: the tasks display what is pending and the oc command to approve it, then wait for the approval to be given out-of-band. Automatic (the default) applies install plans without pausing, and fails fast when a managed subscription is already Manual or install plans are pending."
+            ]
+        )
+        currentMode = self.getParam("olm_approval_mode")
+        defaultMode = currentMode if currentMode in ("Automatic", "Manual") else "Automatic"
+        self.promptForString(
+            "Select the install plan approval mode",
+            "olm_approval_mode",
+            default=defaultMode,
+            completer=WordCompleter(["Automatic", "Manual"]),
+            validator=ListOptionValidator(["Automatic", "Manual"]),
+        )
+
+        if self.getParam("olm_approval_mode") == "Manual":
+            self.printDescription(
+                [
+                    "The timeout budgets each individual approval wait (not the whole install), however the approval is issued: by you under Manual mode, or by OLM itself under Automatic mode. When it expires, the waiting task fails with the approve commands repeated in the error message."
+                ]
+            )
+            currentTimeout = self.getParam("olm_approval_timeout")
+            if currentTimeout not in (None, ""):
+                defaultTimeout = int(currentTimeout)
+            else:
+                defaultTimeout = DEFAULT_OLM_APPROVAL_TIMEOUT
+            self.promptForInt(
+                "Seconds to wait for each install plan approval",
+                "olm_approval_timeout",
+                default=defaultTimeout,
+                min=1,
+            )
+
+    @logMethodCall
     def arcgisSettings(self) -> None:
         """
         Configure ArcGIS as a shared dependency for Manage and Facilities.
@@ -664,9 +714,8 @@ class InstallApp(
         self.configCATrust()
         self.configDNSAndCerts()
 
-        self.configRoutingMode()
-
         self.configServiceMesh()
+        self.configRoutingMode()
         self.configSSOProperties()
         self.configSpecialCharacters()
         self.configReportAdoptionMetricsFlag()
@@ -890,66 +939,73 @@ class InstallApp(
             selectedMode = routingModeOptions[routingModeInt - 1]
 
             if selectedMode == "path":
-                canConfigure = self._checkIngressControllerPermissions()
-                if not canConfigure:
-                    self.printDescription(
-                        [
-                            "",
-                            "<Yellow>Your cluster ingress currently does not support path-based routing</Yellow>",
-                            "",
-                            "If you wish to configure MAS with path-based routing, contact your OpenShift",
-                            "administrator to apply the following configuration:",
-                            "",
-                            "  <Cyan>spec:",
-                            "    routeAdmission:",
-                            "      namespaceOwnership: InterNamespaceAllowed</Cyan>",
-                            "",
-                            "MAS will be configured to use subdomain-based routing.",
-                        ]
-                    )
-                    self.setParam("mas_routing_mode", "subdomain")
+                if self.getParam("mas_manual_route_mgmt") == "true":
+                    self.setParam("mas_routing_mode", "path")
                     self.setParam("mas_ingress_controller_name", "")
+                    self.printDescription(
+                        ["<Green>Path-based routing enabled. Routes are managed manually, so the IngressController will not be configured.</Green>"]
+                    )
                 else:
-                    selectedController = self._promptForIngressController()
-                    self.setParam("mas_ingress_controller_name", selectedController)
-
-                    # Check if selected IngressController is configured for path-based routing
-                    _, isConfigured = self._checkIngressControllerForPathRouting(selectedController)
-
-                    if isConfigured:
-                        self.setParam("mas_routing_mode", "path")
-                        self.printDescription([f"<Green>IngressController '{selectedController}' is configured for path-based routing.</Green>"])
-                    else:
+                    canConfigure = self._checkIngressControllerPermissions()
+                    if not canConfigure:
                         self.printDescription(
                             [
                                 "",
                                 "<Yellow>Your cluster ingress currently does not support path-based routing</Yellow>",
                                 "",
-                                "The following setting needs to be applied to the IngressController:",
+                                "If you wish to configure MAS with path-based routing, contact your OpenShift",
+                                "administrator to apply the following configuration:",
                                 "",
                                 "  <Cyan>spec:",
                                 "    routeAdmission:",
                                 "      namespaceOwnership: InterNamespaceAllowed</Cyan>",
                                 "",
+                                "MAS will be configured to use subdomain-based routing.",
                             ]
                         )
+                        self.setParam("mas_routing_mode", "subdomain")
+                        self.setParam("mas_ingress_controller_name", "")
+                    else:
+                        selectedController = self._promptForIngressController()
+                        self.setParam("mas_ingress_controller_name", selectedController)
 
-                        if self.yesOrNo("Configure ingress namespace ownership policy to enable path-based routing for MAS"):
+                        # Check if selected IngressController is configured for path-based routing
+                        _, isConfigured = self._checkIngressControllerForPathRouting(selectedController)
+
+                        if isConfigured:
                             self.setParam("mas_routing_mode", "path")
-                            self.setParam("mas_configure_ingress", "true")
-                            self.printDescription(
-                                [f"<Green>IngressController '{selectedController}' will be configured before MAS installation begins.</Green>"]
-                            )
+                            self.printDescription([f"<Green>IngressController '{selectedController}' is configured for path-based routing.</Green>"])
                         else:
                             self.printDescription(
                                 [
                                     "",
-                                    "<Yellow>Path-based routing requires IngressController configuration.</Yellow>",
-                                    "MAS will be configured to use subdomain-based routing.",
+                                    "<Yellow>Your cluster ingress currently does not support path-based routing</Yellow>",
+                                    "",
+                                    "The following setting needs to be applied to the IngressController:",
+                                    "",
+                                    "  <Cyan>spec:",
+                                    "    routeAdmission:",
+                                    "      namespaceOwnership: InterNamespaceAllowed</Cyan>",
+                                    "",
                                 ]
                             )
-                            self.setParam("mas_routing_mode", "subdomain")
-                            self.setParam("mas_ingress_controller_name", "")
+
+                            if self.yesOrNo("Configure ingress namespace ownership policy to enable path-based routing for MAS"):
+                                self.setParam("mas_routing_mode", "path")
+                                self.setParam("mas_configure_ingress", "true")
+                                self.printDescription(
+                                    [f"<Green>IngressController '{selectedController}' will be configured before MAS installation begins.</Green>"]
+                                )
+                            else:
+                                self.printDescription(
+                                    [
+                                        "",
+                                        "<Yellow>Path-based routing requires IngressController configuration.</Yellow>",
+                                        "MAS will be configured to use subdomain-based routing.",
+                                    ]
+                                )
+                                self.setParam("mas_routing_mode", "subdomain")
+                                self.setParam("mas_ingress_controller_name", "")
             else:
                 self.setParam("mas_routing_mode", "subdomain")
 
@@ -1022,9 +1078,23 @@ class InstallApp(
                 ]
             )
             self.yesOrNo("Enable OpenShift Service Mesh support for MAS", "mas_use_service_mesh")
+
+            if self.getParam("mas_use_service_mesh") == "true":
+                # Service Mesh manages the routes externally, so manual route management is always required
+                self.setParam("mas_manual_route_mgmt", "true")
+            else:
+                self.printH1("Configure Routes Manually")
+                self.printDescription(
+                    [
+                        "Disable automatic route creation.",
+                        "",
+                        "<Yellow>Note: Maximo Visual Inspection (MVI) currently doesn't support manual route management, so it will not be available if this is enabled.</Yellow>",
+                    ]
+                )
+                self.yesOrNo("Disable Route Creation", "mas_manual_route_mgmt")
         else:
             self.setParam("mas_use_service_mesh", "false")
-        self.setParam("mas_manual_route_mgmt", "false")
+            self.setParam("mas_manual_route_mgmt", "false")
 
     @logMethodCall
     def configAnnotations(self):
@@ -1337,9 +1407,14 @@ class InstallApp(
         if self.installOptimizer:
             self.configAppChannel("optimizer")
 
-        self.installInspection = self.yesOrNo("Install Visual Inspection")
-        if self.installInspection:
-            self.configAppChannel("visualinspection")
+        if self.getParam("mas_manual_route_mgmt") == "true":
+            # TODO: Remove this warning and restriction once manual route management is fully compatible/supported with Maximo Visual Inspection (MVI)
+            self.printDescription(["", "<Yellow>Visual Inspection cannot be installed when manual route management is enabled.</Yellow>", ""])
+            self.installInspection = False
+        else:
+            self.installInspection = self.yesOrNo("Install Visual Inspection")
+            if self.installInspection:
+                self.configAppChannel("visualinspection")
 
         if isVersionEqualOrAfter("9.1.0", self.getParam("mas_channel")) and self.getParam("mas_channel") != "9.1.x-feature":
             self.installFacilities = self.yesOrNo("Install Real Estate and Facilities")
@@ -1377,52 +1452,25 @@ class InstallApp(
     @logMethodCall
     def configStorageClasses(self):
         self.printH1("Configure Storage Class Usage")
-        self.printDescription(
-            [
+
+        # Shared selection implementation (StorageClassMixin in
+        # mas/cli/common/storageClasses.py) with the install flavour: the
+        # auto-detected provider's classes are offered as the default and
+        # the user confirms or overrides them, and "none" is a valid
+        # ReadWriteMany answer for clusters without a suitable class.
+        StorageClassMixin.configStorageClasses(
+            self,
+            cliArgsWin=False,
+            allowRwxNone=True,
+            intro=[
                 "Maximo Application Suite and it's dependencies require storage classes that support ReadWriteOnce (RWO) and ReadWriteMany (RWX) access modes:",
                 "  - ReadWriteOnce volumes can be mounted as read-write by multiple pods on a single node.",
                 "  - ReadWriteMany volumes can be mounted as read-write by multiple pods across many nodes.",
                 "",
                 "Note: Remote file systems are often slower than local file systems, using a storage class backed by a remote file system (e.g. NFS) as the RWO storage class may result in degraded performance",
                 "",
-            ]
+            ],
         )
-
-        defaultStorageClasses = getDefaultStorageClasses(self.dynamicClient)
-        if defaultStorageClasses.provider is not None:
-            print_formatted_text(HTML(f"<MediumSeaGreen>Storage provider auto-detected: {defaultStorageClasses.providerName}</MediumSeaGreen>"))
-            print_formatted_text(HTML(f"<LightSlateGrey>  - Storage class (ReadWriteOnce): {defaultStorageClasses.rwo}</LightSlateGrey>"))
-            print_formatted_text(HTML(f"<LightSlateGrey>  - Storage class (ReadWriteMany): {defaultStorageClasses.rwx}</LightSlateGrey>"))
-            self.storageClassProvider = defaultStorageClasses.provider
-            self.params["storage_class_rwo"] = defaultStorageClasses.rwo
-            self.params["storage_class_rwx"] = defaultStorageClasses.rwx
-
-        overrideStorageClasses = False
-        if "storage_class_rwx" in self.params and self.params["storage_class_rwx"] != "":
-            overrideStorageClasses = not self.yesOrNo("Use the auto-detected storage classes")
-
-        if "storage_class_rwx" not in self.params or self.params["storage_class_rwx"] == "" or overrideStorageClasses:
-            self.storageClassProvider = "custom"
-
-            self.printDescription(
-                [
-                    "Select the ReadWriteOnce and ReadWriteMany storage classes to use from the list below:",
-                    "Enter 'none' for the ReadWriteMany storage class if you do not have a suitable class available in the cluster, however this will limit what can be installed",
-                ]
-            )
-            for storageClass in getStorageClasses(self.dynamicClient):
-                print_formatted_text(HTML(f"<LightSlateGrey>  - {storageClass.metadata.name}</LightSlateGrey>"))
-
-            self.params["storage_class_rwo"] = prompt(
-                HTML("<Yellow>ReadWriteOnce (RWO) storage class</Yellow> "),
-                validator=StorageClassValidator(),
-                validate_while_typing=False,
-            )
-            self.params["storage_class_rwx"] = prompt(
-                HTML("<Yellow>ReadWriteMany (RWX) storage class</Yellow> "),
-                validator=StorageClassValidator(),
-                validate_while_typing=False,
-            )
 
         # Configure storage class for pipeline PVC
         # We prefer to use ReadWriteMany, but we can cope with ReadWriteOnce if necessary
@@ -2195,6 +2243,7 @@ class InstallApp(
         self.configAi()  # Configure AI Service integration
 
         self.configGrafana()
+        self.configOLMApprovals()
 
         # TODO: Support ECK integration via the interactive install mode
         # TODO: Support MAS superuser username/password via the interactive install mode
@@ -2254,27 +2303,7 @@ class InstallApp(
 
                 # Special handling for ibm_entitlement_key: validate it
                 if key == "ibm_entitlement_key":
-                    isValid = self.validateEntitlementKey(value)
-                    if not isValid:
-                        if self.noConfirm:
-                            # Non-interactive with --no-confirm: warn but continue
-                            self.printWarning("IBM entitlement key validation failed, but continuing due to --no-confirm flag")
-                        else:
-                            # Non-interactive without --no-confirm: offer options
-                            self.printWarning("IBM entitlement key validation failed")
-                            print()
-                            self.printDescription(
-                                [
-                                    "What would you like to do?",
-                                    "  1. Continue anyway (skip validation)",
-                                    "  2. Quit (exit the application)",
-                                ]
-                            )
-                            choice = self.promptForInt("Select an option", min=1, max=2)
-                            if choice == 2:
-                                logger.info("User chose to quit due to invalid entitlement key")
-                                exit(1)
-                            # If choice == 1, continue with the invalid key
+                    self.validateEntitlementKeyNonInteractive(value)
 
                 self.setParam(key, value)
 
@@ -2659,13 +2688,28 @@ class InstallApp(
         if not self.devMode:
             self.validateCatalogSource()
             self.licensePrompt()
-            self.setParam("db2u_kind", "db2ucluster")
+            self.setDB2DefaultKind()
 
         if self.installMcpi and not isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
             self.fatalError(f"--install-mcpi is only supported for MAS 9.2+ (selected channel: {self.getParam('mas_channel')})")
 
         if self.getParam("mas_issuer_kind") != "" and not isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
             self.fatalError(f"--mas-issuer-kind is only supported for MAS 9.2+ (selected channel: {self.getParam('mas_channel')})")
+
+        if self.getParam("mas_use_service_mesh") == "true" and not isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
+            self.fatalError(f"--servicemesh is only supported for MAS 9.2+ (selected channel: {self.getParam('mas_channel')})")
+
+        # Service Mesh always requires manual route management. Without Service Mesh, --manual-routes is honoured as provided.
+        if self.getParam("mas_use_service_mesh") == "true":
+            self.setParam("mas_manual_route_mgmt", "true")
+
+        # Manual route management (which Service Mesh always enables) is incompatible with Maximo Visual Inspection (MVI)
+        # TODO: Remove this restriction once manual route management is fully compatible/supported with Maximo Visual Inspection (MVI)
+        if self.getParam("mas_manual_route_mgmt") == "true" and self.installInspection:
+            self.fatalError("Manual route management (--manual-routes / --servicemesh) cannot be enabled when Maximo Visual Inspection (MVI) is installed.")
+
+        if self.getParam("mas_manual_route_mgmt") == "true" and not isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
+            self.fatalError(f"--manual-routes is only supported for MAS 9.2+ (selected channel: {self.getParam('mas_channel')})")
 
         # Validate admin mode based on MAS version
         if isVersionEqualOrAfter("9.2.0", self.getParam("mas_channel")):
@@ -2859,6 +2903,22 @@ class InstallApp(
         if args.skip_pre_check:
             self.setParam("skip_pre_check", "true")
 
+        # OLM install plan approval: flag > OLM_APPROVAL_MODE/OLM_APPROVAL_TIMEOUT
+        # environment variable > omitted. Resolved here (before the interactive
+        # prompts) so an invalid environment variable fails fast, and so the
+        # wizard prompt offers the resolved value as the default. When neither
+        # is set the params are omitted and the pipeline defaults (Automatic)
+        # apply
+        try:
+            olmApprovalMode = resolveOlmApprovalMode(args.olm_approval_mode)
+            olmApprovalTimeout = resolveOlmApprovalTimeout(args.olm_approval_timeout)
+        except ValueError as e:
+            self.fatalError(f"Error: {e}")
+        if olmApprovalMode is not None:
+            self.setParam("olm_approval_mode", olmApprovalMode)
+        if olmApprovalTimeout is not None:
+            self.setParam("olm_approval_timeout", str(olmApprovalTimeout))
+
         # Handle --use-cli-digest parameter which can be:
         # - False (not provided)
         # - True (provided without value, auto-lookup digest)
@@ -2982,7 +3042,9 @@ class InstallApp(
                 )
 
         # Validate IngressController configuration for path-based routing (non-interactive mode only)
-        if not self.isInteractiveMode and self.getParam("mas_routing_mode") == "path":
+        # When manual route management is enabled (always the case with Service Mesh), MAS does not create routes
+        # so the OpenShift IngressController is not validated or patched
+        if not self.isInteractiveMode and self.getParam("mas_routing_mode") == "path" and self.getParam("mas_manual_route_mgmt") != "true":
             ingressControllerName = None
             if hasattr(self.args, "mas_ingress_controller_name") and self.args.mas_ingress_controller_name:
                 ingressControllerName = self.args.mas_ingress_controller_name
@@ -3141,6 +3203,7 @@ class InstallApp(
                     self.fatalError("Installation failed")
 
             if self.applyPreInstallMASRBAC:
+                rbacRootDir = self.getPreinstallRBACRootDir()
                 with Halo(text="Applying pre-install MAS RBAC", spinner=self.spinner) as h:
                     applyPreInstallMASRBAC(
                         dynClient=self.dynamicClient,
@@ -3148,6 +3211,7 @@ class InstallApp(
                         masInstanceId=self.getParam("mas_instance_id"),
                         adminMode=self.mas_admin_mode,
                         selectedApps=self.getSelectedApps(),
+                        rbacRootDir=rbacRootDir,
                     )
                     h.stop_and_persist(symbol=self.successIcon, text="Pre-install MAS RBAC applied")
 
@@ -3162,7 +3226,11 @@ class InstallApp(
                     )
                     # Note: This is non-fatal as the plugin can be enabled manually
 
-            if self.getParam("mas_routing_mode") == "path" and self.getParam("mas_configure_ingress") == "true":
+            if (
+                self.getParam("mas_routing_mode") == "path"
+                and self.getParam("mas_manual_route_mgmt") != "true"
+                and self.getParam("mas_configure_ingress") == "true"
+            ):
                 with Halo(
                     text="Configuring cluster for path-based routing",
                     spinner=self.spinner,

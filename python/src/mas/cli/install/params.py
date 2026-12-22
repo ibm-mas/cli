@@ -151,7 +151,6 @@ optionalParams = [
     "cos_bucket_name",
     # Attachments
     "mas_manage_attachments_provider",
-    "mas_manage_attachment_configuration_mode",
     # ECK
     "eck_action",
     "eck_enable_logstash",
@@ -264,4 +263,7 @@ optionalParams = [
     # Slack Integration
     "slack_token",
     "slack_channel",
+    # OLM Install Plan Approval
+    "olm_approval_mode",
+    "olm_approval_timeout",
 ]
