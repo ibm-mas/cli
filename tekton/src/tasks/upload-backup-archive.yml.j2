@@ -48,6 +48,12 @@ spec:
       description: Artifactory repository for backup upload
       default: ""
 
+    # Archive splitting
+    - name: archive_split_size
+      type: string
+      description: Split archives larger than this size into parts (size accepted by split -b, e.g. 20G), empty for no splitting
+      default: ""
+
   stepTemplate:
     env:
       {{ lookup('template', task_src_dir ~ '/common/cli-env.yml.j2') | indent(6) }}
@@ -77,6 +83,10 @@ spec:
         value: $(params.artifactory_url)
       - name: ARTIFACTORY_REPOSITORY
         value: $(params.artifactory_repository)
+
+      # Archive splitting
+      - name: ARCHIVE_SPLIT_SIZE
+        value: $(params.archive_split_size)
 
   steps:
     - name: upload-backup-archive
