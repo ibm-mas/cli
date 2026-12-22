@@ -30,6 +30,10 @@
 #   TENANT_ID                      (required)
 #   INSTANA_POLL_INTERVAL_SECONDS  (optional, default 20)
 #   INSTANA_POLL_TIMEOUT_MINUTES   (optional, default 10)
+#   INSTANA_REQUIRE_PODS_SEEN      (optional, default true) when true, 0 pods is only accepted after pods have been
+#                                  seen in the namespace at least once during this run. This stops the secrets being
+#                                  purged before anyone has deleted the Argo CD application (nothing was ever running
+#                                  to disappear). Set to false when re-running after the tenant is already gone.
 #   INSTANA_WINDOW_SECONDS         (optional, default 60) look-back window for the Analyze query. Instana
 #                                  returns entities that existed at any point in the window, so keep it short.
 
@@ -83,13 +87,16 @@ def main():
     interval = int(os.getenv("INSTANA_POLL_INTERVAL_SECONDS", "20"))
     timeout = int(os.getenv("INSTANA_POLL_TIMEOUT_MINUTES", "10")) * 60
     window = int(os.getenv("INSTANA_WINDOW_SECONDS", "60"))
+    require_pods_seen = os.getenv("INSTANA_REQUIRE_PODS_SEEN", "true").lower() != "false"
 
     print(f"Cluster .................. {cluster_name}")
     print(f"Tenant namespace ......... {namespace}")
     print(f"Poll interval / timeout .. {interval}s / {timeout // 60}m")
+    print(f"Require pods seen first .. {require_pods_seen}")
 
     deadline = time.monotonic() + timeout
     cluster_seen = False
+    pods_seen = False
 
     while True:
         try:
@@ -104,9 +111,13 @@ def main():
 
             total_hits = count_pods(base_url, token, window, cluster_name, namespace)
             if total_hits == 0:
-                print(f"totalHits == 0: no pods remain in namespace {namespace} (namespace object not checked), safe to purge secrets")
-                return 0
-            print(f"totalHits == {total_hits}: {total_hits} pod(s) still reported in namespace {namespace}")
+                if pods_seen or not require_pods_seen:
+                    print(f"totalHits == 0: no pods remain in namespace {namespace} (namespace object not checked), safe to purge secrets")
+                    return 0
+                print(f"totalHits == 0: no pods seen in namespace {namespace} yet; waiting until pods are seen and then gone")
+            else:
+                pods_seen = True
+                print(f"totalHits == {total_hits}: {total_hits} pod(s) still reported in namespace {namespace}")
         except (urllib.error.URLError, TimeoutError, RuntimeError, ValueError) as exc:
             # Includes HTTP 4xx/5xx (HTTPError), network failures and non-JSON responses. Never treat as "deleted".
             print(f"Instana check failed: {exc}")
