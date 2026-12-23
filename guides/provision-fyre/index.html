@@ -664,6 +664,12 @@ docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-fyre \
 <li><code>--storage</code> - Storage provider: <code>nfs</code>, <code>odf</code>, or <code>longhorn</code> (optional)</li>
 <li><code>--nfs-image-registry-size FYRE_NFS_IMAGE_REGISTRY_SIZE</code> - NFS registry size in GB (default: 100)</li>
 </ul>
+<h3 id="service-mesh-installation">Service Mesh Installation<a class="headerlink" href="#service-mesh-installation" title="Permanent link">¶</a></h3>
+<ul>
+<li><code>--install-service-mesh</code> - Install Red Hat OpenShift Service Mesh on the new cluster using the <a href="https://ibm-mas.github.io/ansible-devops/roles/servicemesh/"><code>servicemesh</code> role</a> (optional)</li>
+<li><code>--install-kiali</code> - Also install Kiali as a monitoring UI for Service Mesh (optional)</li>
+</ul>
+<p>The default Service Mesh version requires OpenShift 4.20 or later, so a lower <code>--ocp-version</code> is rejected when <code>--install-service-mesh</code> is set. To install MAS on the cluster with Service Mesh enabled, see the Service Mesh settings in <a href="../install/#interactive-install">Interactive Install</a>.</p>
 <h3 id="other-options">Other Options<a class="headerlink" href="#other-options" title="Permanent link">¶</a></h3>
 <ul>
 <li><code>--no-confirm</code> - Skip confirmation prompt</li>
@@ -942,6 +948,11 @@ docker run -ti --rm --pull always quay.io/ibmmas/cli mas provision-fyre \
                       <li class="md-toc__item">
                         <a href="#storage-configuration" class="md-toc__link" data-md-level="2">
                           Storage Configuration
+                        </a>
+                      </li>
+                      <li class="md-toc__item">
+                        <a href="#service-mesh-installation" class="md-toc__link" data-md-level="2">
+                          Service Mesh Installation
                         </a>
                       </li>
                       <li class="md-toc__item">
