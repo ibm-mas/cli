@@ -35,10 +35,11 @@ class SetupRBACApp(BaseApp):
         For new installations ('install'), returns None so all application RBAC resources are created.
         For 'uninstall', also returns None: the uninstall pipeline always works through every application, so RBAC is created
         for all of them.
-        For commands operating on existing instances ('upgrade', 'update', etc.), queries the cluster
+        For cluster-wide commands ('update'), returns None as RBAC is cluster/namespace-scoped, not instance-scoped.
+        For commands operating on existing instances ('upgrade', etc.), queries the cluster
         for installed applications to only apply RBAC for active namespaces.
         """
-        if action in ("install", "uninstall"):
+        if action in ("install", "uninstall", "update") or not instanceId:
             return None
         return getInstalledApps(self.dynamicClient, instanceId)
 
@@ -115,17 +116,24 @@ class SetupRBACApp(BaseApp):
         action = self.args.action
         instanceId = self.args.mas_instance_id
         aiserviceInstanceId = self.args.aiservice_instance_id
-        pipelineNamespace = f"mas-{instanceId}-pipelines"
+
+        if action != "update" and not instanceId:
+            self.fatalError(f"-i/--mas-instance-id is required for action '{action}'")
+
+        if action == "update":
+            pipelineNamespace = "mas-pipelines"
+            userSA = f"mas-{action}-user"
+            pipelineSA = f"mas-{action}-pipeline"
+            tokenSecret = f"mas-{action}-user-token"
+        else:
+            pipelineNamespace = f"mas-{instanceId}-pipelines"
+            userSA = f"mas-{instanceId}-{action}-user"
+            pipelineSA = f"mas-{instanceId}-{action}-pipeline"
+            tokenSecret = f"mas-{instanceId}-{action}-token"
 
         bundleDir = self._rbacBundleDir(action)
         if not path.isfile(path.join(bundleDir, "kustomization.yaml")):
             self.fatalError(f"Could not find RBAC bundle for action '{action}' at '{bundleDir}'")
-
-        # The bundles follow one naming pattern, so the names can be derived from the action:
-        # mas-<id>-<action>-user, mas-<id>-<action>-pipeline and mas-<id>-<action>-token
-        userSA = f"mas-{instanceId}-{action}-user"
-        pipelineSA = f"mas-{instanceId}-{action}-pipeline"
-        tokenSecret = f"mas-{instanceId}-{action}-token"
 
         if aiserviceInstanceId and not re.fullmatch(r"[a-z]([a-z0-9-]{1,10})[a-z0-9]", aiserviceInstanceId):
             self.fatalError(
@@ -136,44 +144,49 @@ class SetupRBACApp(BaseApp):
         self.connect()
 
         apps = self._resolveTargetApps(action, instanceId)
-        manageFoundation = self._checkManageFoundationRequirement(action, instanceId, apps)
+        manageFoundation = self._checkManageFoundationRequirement(action, instanceId, apps) if instanceId else False
 
         self.printH1(f"Create RBAC resources for MAS {action}")
         self.printDescription(
             [
-                f"This will apply the minimal {action} RBAC bundle for the target MAS instance.",
+                f"This will apply the minimal {action} RBAC bundle{' for the target MAS instance' if instanceId else ' for the target cluster'}.",
                 f"The bundle creates the fine-grained service accounts used to run 'mas {action}' and the {action} pipeline.",
             ]
         )
         self.printSummary("Action", action)
-        self.printSummary("Instance ID", instanceId)
+        if instanceId:
+            self.printSummary("Instance ID", instanceId)
         if aiserviceInstanceId:
             self.printSummary("AI Service Instance ID", aiserviceInstanceId)
         self.printSummary("Pipeline Namespace", pipelineNamespace)
         self.printSummary("User Service Account", userSA)
         self.printSummary("Pipeline Service Account", pipelineSA)
-        self.printSummary("Applications", ",".join(apps) if apps is not None else "all")
+        if action != "update":
+            self.printSummary("Applications", ",".join(apps) if apps is not None else "all")
         if action == "upgrade":
             self.printSummary("Manage Foundation install", "included" if manageFoundation else "not required")
 
-        with Halo(text=f"Applying RBAC resources for {instanceId}...", spinner=self.spinner) as h:
+        statusText = f"Applying RBAC resources for {instanceId}..." if instanceId else "Applying update RBAC resources..."
+        successText = f"{action.capitalize()} RBAC is ready for {instanceId}" if instanceId else f"{action.capitalize()} RBAC is ready"
+
+        with Halo(text=statusText, spinner=self.spinner) as h:
             prepareInstallRBAC(
                 dynClient=self.dynamicClient,
                 namespace=pipelineNamespace,
-                instanceId=instanceId,
+                instanceId=instanceId or "",
                 installRBACDir=bundleDir,
                 apps=apps,
                 skipMissingNamespaces=(action == "uninstall"),
             )
             self._applySupplementalRBAC(
                 action=action,
-                instanceId=instanceId,
+                instanceId=instanceId or "",
                 pipelineNamespace=pipelineNamespace,
                 bundleDir=bundleDir,
                 aiserviceInstanceId=aiserviceInstanceId,
                 manageFoundation=manageFoundation,
             )
-            h.stop_and_persist(symbol=self.successIcon, text=f"{action.capitalize()} RBAC is ready for {instanceId}")
+            h.stop_and_persist(symbol=self.successIcon, text=successText)
 
         self.printH1("Next Steps")
         self.printDescription(

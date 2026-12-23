@@ -60,12 +60,24 @@ class TestApplyCliArgs:
     def test_optional_flags_pass_through_to_params(self):
         app = _make_app()
 
-        app.applyCliArgs(_parse("--image-pull-policy", "Always", "--mongodb-namespace", "mongo-ns", "--mongodb-v5-upgrade", "--skip-pre-check"))
+        app.applyCliArgs(
+            _parse(
+                "--image-pull-policy",
+                "Always",
+                "--mongodb-namespace",
+                "mongo-ns",
+                "--mongodb-v5-upgrade",
+                "--skip-pre-check",
+                "--service-account",
+                "custom-pipeline-sa",
+            )
+        )
 
         assert app.getParam("image_pull_policy") == "Always"
         assert app.getParam("mongodb_namespace") == "mongo-ns"
         assert app.getParam("mongodb_v5_upgrade") is not None
         assert app.getParam("skip_pre_check") is not None
+        assert app.getParam("service_account_name") == "custom-pipeline-sa"
 
     def test_db2_license_file_sets_the_attribute_not_a_param(self):
         app = _make_app()

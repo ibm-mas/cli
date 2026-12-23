@@ -307,7 +307,7 @@ def test_prepare_namespace_creates_namespace_and_secrets():
         success, detail = app._prepareNamespace("test-namespace")
 
         mock_create.assert_called_once_with(app._dynClient, "test-namespace")
-        mock_prepare.assert_called_once_with(dynClient=app._dynClient)
+        mock_prepare.assert_called_once_with(dynClient=app._dynClient, configureRBAC=True)
         mock_secrets.assert_called_once_with(
             dynClient=app._dynClient,
             slack_token="test-token",

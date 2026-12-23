@@ -244,3 +244,60 @@ def test_launchUpdate_with_start_callback_calls_start_before_progress():
     # Every started label must appear in completed too (or raise — but no exception here)
     for lbl in start_labels:
         assert lbl in done_labels, f"Stage '{lbl}' was started but never completed"
+
+
+def test_launchUpdate_configures_rbac_when_no_custom_service_account():
+    """preparePipelinesNamespace is called with configureRBAC=True when service_account_name is empty."""
+    app = _make_update_app()
+    app.params["service_account_name"] = ""
+
+    with (
+        patch(f"{_DEVOPS_PATCH_BASE}.installOpenShiftPipelines", return_value=True),
+        patch(f"{_DEVOPS_PATCH_BASE}.createNamespace"),
+        patch(f"{_DEVOPS_PATCH_BASE}.preparePipelinesNamespace") as mock_prep,
+        patch(f"{_DEVOPS_PATCH_BASE}.prepareUpdateSecrets"),
+        patch(f"{_DEVOPS_PATCH_BASE}.updateTektonDefinitions"),
+        patch(f"{_DEVOPS_PATCH_BASE}.launchUpdatePipeline", return_value="http://example.com/run"),
+    ):
+        app.launchUpdate()
+
+    mock_prep.assert_called_once_with(dynClient=app.dynamicClient, configureRBAC=True)
+
+
+def test_launchUpdate_disables_configure_rbac_when_custom_service_account():
+    """preparePipelinesNamespace is called with configureRBAC=False when service_account_name is provided."""
+    app = _make_update_app()
+    app.params["service_account_name"] = "custom-sa"
+
+    with (
+        patch(f"{_DEVOPS_PATCH_BASE}.installOpenShiftPipelines", return_value=True),
+        patch(f"{_DEVOPS_PATCH_BASE}.createNamespace"),
+        patch(f"{_DEVOPS_PATCH_BASE}.preparePipelinesNamespace") as mock_prep,
+        patch(f"{_DEVOPS_PATCH_BASE}.prepareUpdateSecrets"),
+        patch(f"{_DEVOPS_PATCH_BASE}.updateTektonDefinitions"),
+        patch(f"{_DEVOPS_PATCH_BASE}.launchUpdatePipeline", return_value="http://example.com/run"),
+    ):
+        app.launchUpdate()
+
+    mock_prep.assert_called_once_with(dynClient=app.dynamicClient, configureRBAC=False)
+
+
+def test_validateServiceAccount_noop_when_not_set():
+    """validateServiceAccount returns immediately if service_account_name is empty."""
+    app = _make_update_app()
+    app.params["service_account_name"] = ""
+    app.validateServiceAccount()
+    app.dynamicClient.resources.get.assert_not_called()
+
+
+def test_validateServiceAccount_checks_mas_pipelines_namespace():
+    """validateServiceAccount checks for the SA in mas-pipelines namespace."""
+    app = _make_update_app()
+    app.params["service_account_name"] = "mas-update-pipeline"
+    mock_sa_api = MagicMock()
+    app.dynamicClient.resources.get.return_value = mock_sa_api
+
+    app.validateServiceAccount()
+
+    app.dynamicClient.resources.get.assert_called_once_with(api_version="v1", kind="ServiceAccount")
+    mock_sa_api.get.assert_called_once_with(name="mas-update-pipeline", namespace="mas-pipelines")
