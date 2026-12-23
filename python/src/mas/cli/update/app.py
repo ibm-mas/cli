@@ -84,6 +84,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
         "slack_channel",
         "image_pull_policy",
         "olm_approval_timeout",
+        "service_account_name",
     }
 
     def __init__(self) -> None:

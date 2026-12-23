@@ -139,6 +139,20 @@ class TestServeTuiModePassthrough:
         assert mas_app.getParam("image_pull_policy") == "Always"
         assert mas_app.tuiMode is True
 
+    def test_service_account_flag_passes_through_to_tui_mode(self):
+        """--service-account is in TUI_SUPPORTED_ARGS and reaches the app in interactive mode."""
+        with (
+            patch("mas.cli.update.workflow.buildUpdateWorkflow") as mockBuild,
+            patch("mas.cli.tui.shell.TextualShell"),
+        ):
+            from mas.cli.tui.shell import serveTuiMode
+
+            serveTuiMode("update", ["--service-account", "mas-update-pipeline"])
+
+        mockBuild.assert_called_once()
+        mas_app = mockBuild.call_args[0][0]
+        assert mas_app.getParam("service_account_name") == "mas-update-pipeline"
+
     def test_bare_invocation_builds_the_workflow_without_flags(self):
         with (
             patch("mas.cli.update.workflow.buildUpdateWorkflow") as mockBuild,
