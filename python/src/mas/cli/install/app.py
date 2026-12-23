@@ -632,6 +632,12 @@ class InstallApp(
             logger.debug(f"Using automatic CP4D product version: {self.getParam('cpd_product_version')}")
             assert self.chosenCatalog is not None, "chosenCatalog should be set in this scenario but was not"
             self.setParam("cpd_product_version", self.chosenCatalog["cpd_product_version_default"])
+        elif self.devMode and self.getParam("mas_catalog_version").startswith("v9-master") and self.getParam("cpd_product_version") == "":
+            # Master catalogs have no fixed YAML definition, use the newest known catalog for the CP4D version
+            assert self.architecture is not None, "Target architecture is not set"
+            newestCatalog = getCatalog(getNewestCatalogTag(self.architecture))
+            self.setParam("cpd_product_version", newestCatalog["cpd_product_version_default"])
+            logger.debug(f"Using auto-detected CP4D product version from newest catalog: {self.getParam('cpd_product_version')}")
         elif self.getParam("cpd_product_version") == "":
             if self.noConfirm:
                 self.fatalError("Cloud Pak for Data version must be set manually, but --no-confirm has been set without setting --cp4d-version")
