@@ -132,7 +132,6 @@ rules:
       - pipelines.tekton.dev
       - tasks.tekton.dev
 
-
   # The CLI checks whether the "mas-pipelines" namespace exists before preparing it for the update pipeline.
   # It is a named "get" only, the namespace is created by the cluster admin when the RBAC is applied so the CLI never needs to create it.
   - apiGroups:
@@ -143,5 +142,81 @@ rules:
       - get
     resourceNames:
       - mas-pipelines
+
+  # MAS update lists Grafana Operator v4 instances across all namespaces to detect whether a migration to Grafana v5 is needed
+  - apiGroups:
+      - integreatly.org
+    resources:
+      - grafanas
+    verbs:
+      - list
+
+  # MAS update lists Kafka instances across all namespaces to detect where Kafka is installed
+  - apiGroups:
+      - kafka.strimzi.io
+    resources:
+      - kafkas
+    verbs:
+      - list
+
+  # MAS update lists operator subscriptions across all namespaces to determine whether the Kafka operator is Strimzi or Red Hat AMQ Streams
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - list
+
+  # MAS update lists Cloud Pak for Data instances and services (Watson Studio, Watson Machine Learning, Analytics Engine) across all namespaces
+  - apiGroups:
+      - cpd.ibm.com
+    resources:
+      - ibmcpds
+    verbs:
+      - list
+
+  - apiGroups:
+      - ws.cpd.ibm.com
+    resources:
+      - ws
+    verbs:
+      - list
+
+  - apiGroups:
+      - wml.cpd.ibm.com
+    resources:
+      - wmlbases
+    verbs:
+      - list
+
+  - apiGroups:
+      - ae.cpd.ibm.com
+    resources:
+      - analyticsengines
+    verbs:
+      - list
+
+  # MAS update checks whether IBM Watson Discovery or Watson OpenScale are installed (in the ibm-cpd namespace)
+  - apiGroups:
+      - discovery.watson.ibm.com
+    resources:
+      - watsondiscoveries
+    verbs:
+      - list
+
+  - apiGroups:
+      - wos.cpd.ibm.com
+    resources:
+      - woservices
+    verbs:
+      - list
+
+  # MAS update checks for legacy IBM Certificate-Manager pods (e.g. in ibm-common-services)
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - list
 
 

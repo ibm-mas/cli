@@ -20,8 +20,10 @@ metadata:
   name: mas:update-user:mas-pipelines
   namespace: mas-pipelines
 rules:
-  # The update pipeline needs the pipeline-db2-license secret to exist, so on every run the CLI deletes it
-  # and creates it again (empty unless a Db2 license file was provided)
+  # The CLI manages update secrets in mas-pipelines by deleting any existing secret and recreating it:
+  # - pipeline-db2-license (created on every update)
+  # - mas-devops-slack (created when --slack-token/--slack-channel are provided)
+  # - mas-update-secrets (created when artifactory credentials are provided)
   - apiGroups:
       - ""
     resources:
@@ -30,6 +32,8 @@ rules:
       - delete
     resourceNames:
       - pipeline-db2-license
+      - mas-devops-slack
+      - mas-update-secrets
 
   - apiGroups:
       - ""
