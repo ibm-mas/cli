@@ -25,14 +25,27 @@ rules:
       - clusterversions
       - infrastructures
       - imagedigestmirrorsets
+      - imagetagmirrorsets
     verbs:
       - get
       - list
 
+  # Mirror settings (airgap detection) and the cert-manager operator configuration
   - apiGroups:
       - operator.openshift.io
     resources:
       - imagecontentsourcepolicies
+      - certmanagers
+    verbs:
+      - get
+      - list
+
+  # Machine configuration, only collected when an airgapped environment is detected
+  - apiGroups:
+      - machineconfiguration.openshift.io
+    resources:
+      - machineconfigs
+      - machineconfigpools
     verbs:
       - get
       - list
@@ -71,6 +84,15 @@ rules:
       - namespaces
     verbs:
       - get
+      - list
+
+  # Node descriptions list the pods scheduled on each node and the events of each node, across all namespaces
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - events
+    verbs:
       - list
 
   # Custom Resource Definitions (for printer columns & IBM CRD discovery)
@@ -173,8 +195,38 @@ rules:
   - apiGroups:
       - datasciencecluster.opendatahub.io
       - dscinitialization.opendatahub.io
+      - components.platform.opendatahub.io
+      - services.platform.opendatahub.io
     resources:
       - "*"
+    verbs:
+      - get
+      - list
+
+  # ServiceMesh: Gateways and VirtualServices are used to discover the namespaces to collect, Istio and IstioCNI are cluster scoped
+  - apiGroups:
+      - networking.istio.io
+      - sailoperator.io
+    resources:
+      - "*"
+    verbs:
+      - get
+      - list
+
+  # AI Service: AIServiceApp and AIServiceTenant are listed across the cluster to discover instances and tenants
+  - apiGroups:
+      - aiservice.ibm.com
+    resources:
+      - "*"
+    verbs:
+      - get
+      - list
+
+  # AI Service tenants: InferenceServices live in tenant namespaces that are named after the tenant ID
+  - apiGroups:
+      - serving.kserve.io
+    resources:
+      - inferenceservices
     verbs:
       - get
       - list

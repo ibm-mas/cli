@@ -23,6 +23,7 @@ from mas.devops.tekton import prepareInstallRBAC
 logger = logging.getLogger(__name__)
 
 AISERVICE_INSTANCE_ID_PATTERN = re.compile(r"[a-z]([a-z0-9-]{1,10})[a-z0-9]")
+NAMESPACE_PATTERN = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
 
 
 class SetupRBACApp(BaseApp):
@@ -33,6 +34,18 @@ class SetupRBACApp(BaseApp):
             self.fatalError(
                 "Invalid AI Service instance ID: must be 3-12 characters, lowercase letters, numbers and hyphens, starting with a letter and ending with a letter or number"
             )
+
+        if self.args.action != "must-gather" and (self.args.include_dependencies or self.args.extra_namespaces):
+            self.fatalError("--include-dependencies and --extra-namespaces can only be used with --action must-gather")
+
+        for namespace in self._extraNamespaces():
+            if not NAMESPACE_PATTERN.fullmatch(namespace):
+                self.fatalError(f"Invalid namespace in --extra-namespaces: '{namespace}'")
+
+    def _extraNamespaces(self) -> list[str]:
+        """Return the namespaces given with --extra-namespaces, without blanks and duplicates."""
+        namespaces = [namespace.strip() for namespace in (self.args.extra_namespaces or "").split(",")]
+        return list(dict.fromkeys(namespace for namespace in namespaces if namespace))
 
     def _resolveTargetApps(self, action: str, instanceId: str) -> list[str] | None:
         """
@@ -72,25 +85,61 @@ class SetupRBACApp(BaseApp):
                 installRBACDir=manageFoundationDir,
             )
 
-    def applyAIServiceRBAC(self, pipelineNamespace: str, instanceId: str, aiserviceInstanceId: str, rbacDir: str) -> None:
+    def applyAIServiceRBAC(self, pipelineNamespace: str, instanceId: str, aiserviceInstanceId: str, rbacDir: str, action: str = "install") -> None:
         """
-        Apply pipeline/aiservice.yaml, the optional RBAC used when AI Service is configured with 'mas install'.
+        Apply the optional AI Service RBAC: pipeline/aiservice.yaml when AI Service is configured with 'mas install',
+        or user/aiservice.yaml when AI Service is collected by 'mas must-gather'.
         The file is not part of the standard kustomization. It needs the AI Service instance ID, which prepareInstallRBAC
         does not accept, so the ID is substituted into a temporary single-file bundle.
         """
-        aiserviceManifest = path.join(rbacDir, "pipeline", "aiservice.yaml")
+        aiserviceManifest = path.join(rbacDir, "user" if action == "must-gather" else "pipeline", "aiservice.yaml")
         if not path.isfile(aiserviceManifest):
             logger.warning(f"AI Service RBAC manifest not found at {aiserviceManifest}, skipping")
             return
 
         with open(aiserviceManifest, "r") as f:
             content = f.read().replace("{{ aiservice_instance_id }}", aiserviceInstanceId)
+        self._applyManifest(content, pipelineNamespace, instanceId, skipMissingNamespaces=(action == "must-gather"))
+
+    def _applyManifest(self, content: str, pipelineNamespace: str, instanceId: str, skipMissingNamespaces: bool = False) -> None:
+        """
+        Apply manifests that are not part of the standard kustomization. prepareInstallRBAC only reads a bundle from a directory,
+        so the content is written into a temporary single-file bundle.
+        """
         with tempfile.TemporaryDirectory() as tmpDir:
-            with open(path.join(tmpDir, "aiservice.yaml"), "w") as f:
+            with open(path.join(tmpDir, "manifest.yaml"), "w") as f:
                 f.write(content)
             with open(path.join(tmpDir, "kustomization.yaml"), "w") as f:
-                f.write("resources:\n  - aiservice.yaml\n")
-            prepareInstallRBAC(dynClient=self.dynamicClient, namespace=pipelineNamespace, instanceId=instanceId, installRBACDir=tmpDir)
+                f.write("resources:\n  - manifest.yaml\n")
+            prepareInstallRBAC(
+                dynClient=self.dynamicClient,
+                namespace=pipelineNamespace,
+                instanceId=instanceId,
+                installRBACDir=tmpDir,
+                skipMissingNamespaces=skipMissingNamespaces,
+            )
+
+    def applyDependenciesRBAC(self, pipelineNamespace: str, instanceId: str, rbacDir: str) -> None:
+        """Apply user/dependencies.yaml, the must-gather RBAC for the default namespaces of the dependencies."""
+        dependenciesManifest = path.join(rbacDir, "user", "dependencies.yaml")
+        if not path.isfile(dependenciesManifest):
+            logger.warning(f"Dependencies RBAC manifest not found at {dependenciesManifest}, skipping")
+            return
+
+        with open(dependenciesManifest, "r") as f:
+            self._applyManifest(f.read(), pipelineNamespace, instanceId, skipMissingNamespaces=True)
+
+    def applyExtraNamespacesRBAC(self, pipelineNamespace: str, instanceId: str, rbacDir: str, namespaces: list[str]) -> None:
+        """Apply user/extra-namespace.yaml, the must-gather RBAC for each of the namespaces given with --extra-namespaces."""
+        extraNamespaceManifest = path.join(rbacDir, "user", "extra-namespace.yaml")
+        if not path.isfile(extraNamespaceManifest):
+            logger.warning(f"Extra namespace RBAC manifest not found at {extraNamespaceManifest}, skipping")
+            return
+
+        with open(extraNamespaceManifest, "r") as f:
+            template = f.read()
+        content = "\n".join(template.replace("{{ extra_namespace }}", namespace) for namespace in namespaces)
+        self._applyManifest(content, pipelineNamespace, instanceId, skipMissingNamespaces=True)
 
     def _applySupplementalRBAC(
         self,
@@ -100,13 +149,21 @@ class SetupRBACApp(BaseApp):
         bundleDir: str,
         aiserviceInstanceId: str | None,
         manageFoundation: bool,
+        includeDependencies: bool = False,
+        extraNamespaces: list[str] | None = None,
     ) -> None:
         """Apply any action-specific supplemental RBAC bundles."""
         if action == "upgrade" and manageFoundation:
             self.applyManageFoundationRBAC(pipelineNamespace, instanceId, bundleDir)
 
-        if action == "install" and aiserviceInstanceId:
-            self.applyAIServiceRBAC(pipelineNamespace, instanceId, aiserviceInstanceId, bundleDir)
+        if action in ("install", "must-gather") and aiserviceInstanceId:
+            self.applyAIServiceRBAC(pipelineNamespace, instanceId, aiserviceInstanceId, bundleDir, action)
+
+        if action == "must-gather" and includeDependencies:
+            self.applyDependenciesRBAC(pipelineNamespace, instanceId, bundleDir)
+
+        if action == "must-gather" and extraNamespaces:
+            self.applyExtraNamespacesRBAC(pipelineNamespace, instanceId, bundleDir, extraNamespaces)
 
     def _printSummary(
         self,
@@ -118,6 +175,8 @@ class SetupRBACApp(BaseApp):
         pipelineSA: str,
         apps: list[str] | None,
         manageFoundation: bool,
+        includeDependencies: bool = False,
+        extraNamespaces: list[str] | None = None,
     ) -> None:
         """Print what is about to be applied."""
         self.printH1(f"Create RBAC resources for MAS {action}")
@@ -138,6 +197,10 @@ class SetupRBACApp(BaseApp):
         self.printSummary("Applications", ",".join(apps) if apps is not None else "all")
         if action == "upgrade":
             self.printSummary("Manage Foundation install", "included" if manageFoundation else "not required")
+        if action == "must-gather":
+            self.printSummary("Dependency namespaces", "included" if includeDependencies else "not included")
+            if extraNamespaces:
+                self.printSummary("Extra namespaces", ",".join(extraNamespaces))
 
     def _printNextSteps(self, action: str, instanceId: str, pipelineNamespace: str, userSA: str, pipelineSA: str, tokenSecret: str) -> None:
         """Print how to use the service accounts created by this command."""
@@ -196,7 +259,12 @@ class SetupRBACApp(BaseApp):
         apps = self._resolveTargetApps(action, instanceId)
         manageFoundation = self._requiresManageFoundation(action, instanceId, apps)
 
-        self._printSummary(action, instanceId, aiserviceInstanceId, pipelineNamespace, userSA, pipelineSA, apps, manageFoundation)
+        includeDependencies = self.args.include_dependencies
+        extraNamespaces = self._extraNamespaces()
+
+        self._printSummary(
+            action, instanceId, aiserviceInstanceId, pipelineNamespace, userSA, pipelineSA, apps, manageFoundation, includeDependencies, extraNamespaces
+        )
 
         with Halo(text=f"Applying RBAC resources for {instanceId}...", spinner=self.spinner) as h:
             prepareInstallRBAC(
@@ -205,7 +273,7 @@ class SetupRBACApp(BaseApp):
                 instanceId=instanceId,
                 installRBACDir=bundleDir,
                 apps=apps,
-                skipMissingNamespaces=(action == "uninstall"),
+                skipMissingNamespaces=(action in ("uninstall", "must-gather")),
             )
             self._applySupplementalRBAC(
                 action=action,
@@ -214,6 +282,8 @@ class SetupRBACApp(BaseApp):
                 bundleDir=bundleDir,
                 aiserviceInstanceId=aiserviceInstanceId,
                 manageFoundation=manageFoundation,
+                includeDependencies=includeDependencies,
+                extraNamespaces=extraNamespaces,
             )
             h.stop_and_persist(symbol=self.successIcon, text=f"{action.capitalize()} RBAC is ready for {instanceId}")
 

@@ -9,3 +9,5 @@ resources:
   - user/mas-x-pipelines.yaml
   - user/openshift-marketplace.yaml
   - user/openshift-operators.yaml
+  - user/kube-node-lease.yaml
+  - user/dependency-roles.yaml

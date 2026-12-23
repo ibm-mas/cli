@@ -297,6 +297,7 @@ class BaseApp(PrintMixin, PromptMixin):
             "install": CONTAINER_INSTALL_RBAC_DIR,
             "upgrade": CONTAINER_UPGRADE_RBAC_DIR,
             "uninstall": CONTAINER_UNINSTALL_RBAC_DIR,
+            "must-gather": CONTAINER_MUST_GATHER_RBAC_DIR,
         }
         containerDir = containerDirMap.get(action, path.join(CONTAINER_RBAC_BASE_DIR, action))
         candidates = [path.join(self.cliRootDir, "rbac", action), containerDir]

@@ -12,6 +12,8 @@
 
 from unittest.mock import MagicMock
 
+import os
+
 import pytest
 
 from mas.cli.setup_rbac import app as setupRbacModule
@@ -159,6 +161,107 @@ def test_must_gather_omits_pipeline_service_account(app, tmp_path):
     assert "mas-inst1-must-gather-token" in steps[0]
     assert "mas must-gather" in steps[1]
     assert "--service-account" not in steps[1]
+
+
+def test_must_gather_skips_missing_namespaces(app, tmp_path):
+    """GIVEN the must-gather action WHEN setupRBAC runs THEN bindings in namespaces that do not exist are skipped."""
+    bundleDir = makeBundle(tmp_path / "must-gather")
+
+    run(app, bundleDir, "-i", "inst1", "--action", "must-gather")
+
+    assert setupRbacModule.prepareInstallRBAC.call_args.kwargs["skipMissingNamespaces"] is True
+
+
+@pytest.mark.parametrize("action,expectedSkip", [("install", False), ("upgrade", False), ("uninstall", True), ("must-gather", True)])
+def test_missing_namespaces_are_only_skipped_for_uninstall_and_must_gather(app, tmp_path, action, expectedSkip):
+    """GIVEN any action WHEN setupRBAC runs THEN namespaces that do not exist are only skipped for uninstall and must-gather."""
+    bundleDir = makeBundle(tmp_path / action)
+
+    run(app, bundleDir, "-i", "inst1", "--action", action)
+
+    assert setupRbacModule.prepareInstallRBAC.call_args.kwargs["skipMissingNamespaces"] is expectedSkip
+
+
+def test_must_gather_with_aiservice_applies_user_manifest(app, tmp_path):
+    """GIVEN --aiservice-instance-id WHEN running must-gather THEN user/aiservice.yaml is applied with the ID substituted."""
+    bundleDir = makeBundle(tmp_path / "must-gather")
+    (tmp_path / "must-gather" / "user").mkdir()
+    (tmp_path / "must-gather" / "user" / "aiservice.yaml").write_text("name: {{ aiservice_instance_id }}\n")
+    applied = []
+    setupRbacModule.prepareInstallRBAC.side_effect = lambda **kw: applied.append(kw)
+
+    run(app, bundleDir, "-i", "inst1", "-a", "ai1", "--action", "must-gather")
+
+    assert len(applied) == 2
+    assert applied[1]["installRBACDir"] != bundleDir
+    assert applied[1]["skipMissingNamespaces"] is True
+
+
+def makeMustGatherBundle(tmp_path) -> str:
+    """Create a must-gather bundle with the optional dependencies and extra namespace manifests."""
+    bundleDir = makeBundle(tmp_path / "must-gather")
+    (tmp_path / "must-gather" / "user").mkdir()
+    (tmp_path / "must-gather" / "user" / "dependencies.yaml").write_text("name: dependencies\n")
+    (tmp_path / "must-gather" / "user" / "extra-namespace.yaml").write_text("namespace: {{ extra_namespace }}\n")
+    return bundleDir
+
+
+def test_must_gather_without_dependencies_applies_only_main_bundle(app, tmp_path):
+    """GIVEN no --include-dependencies or --extra-namespaces WHEN running must-gather THEN only the main bundle is applied."""
+    bundleDir = makeMustGatherBundle(tmp_path)
+
+    run(app, bundleDir, "-i", "inst1", "--action", "must-gather")
+
+    assert setupRbacModule.prepareInstallRBAC.call_count == 1
+
+
+def test_must_gather_include_dependencies_applies_dependencies_manifest(app, tmp_path):
+    """GIVEN --include-dependencies WHEN running must-gather THEN the dependencies manifest is applied skipping missing namespaces."""
+    bundleDir = makeMustGatherBundle(tmp_path)
+    applied = []
+    setupRbacModule.prepareInstallRBAC.side_effect = lambda **kw: applied.append(
+        (open(f"{kw['installRBACDir']}/manifest.yaml").read() if "manifest.yaml" in os.listdir(kw["installRBACDir"]) else None, kw)
+    )
+
+    run(app, bundleDir, "-i", "inst1", "--action", "must-gather", "--include-dependencies")
+
+    assert len(applied) == 2
+    assert applied[1][0] == "name: dependencies\n"
+    assert applied[1][1]["skipMissingNamespaces"] is True
+
+
+def test_must_gather_extra_namespaces_applies_a_binding_for_each_namespace(app, tmp_path):
+    """GIVEN --extra-namespaces WHEN running must-gather THEN one binding is rendered for each distinct namespace."""
+    bundleDir = makeMustGatherBundle(tmp_path)
+    applied = []
+    setupRbacModule.prepareInstallRBAC.side_effect = lambda **kw: applied.append(
+        open(f"{kw['installRBACDir']}/manifest.yaml").read() if "manifest.yaml" in os.listdir(kw["installRBACDir"]) else None
+    )
+
+    run(app, bundleDir, "-i", "inst1", "--action", "must-gather", "--extra-namespaces", "db2u-custom, tenant1,db2u-custom")
+
+    assert applied[1] == "namespace: db2u-custom\n\nnamespace: tenant1\n"
+
+
+def test_invalid_extra_namespace_is_rejected(app, tmp_path):
+    """GIVEN an invalid namespace in --extra-namespaces WHEN setupRBAC runs THEN it exits before connecting to the cluster."""
+    bundleDir = makeMustGatherBundle(tmp_path)
+
+    with pytest.raises(SystemExit):
+        run(app, bundleDir, "-i", "inst1", "--action", "must-gather", "--extra-namespaces", "ok,Bad_NS")
+
+    app.connect.assert_not_called()
+    setupRbacModule.prepareInstallRBAC.assert_not_called()
+
+
+def test_must_gather_only_flags_are_rejected_for_other_actions(app, tmp_path):
+    """GIVEN --include-dependencies WHEN the action is not must-gather THEN setupRBAC exits."""
+    bundleDir = makeBundle(tmp_path / "install")
+
+    with pytest.raises(SystemExit):
+        run(app, bundleDir, "-i", "inst1", "--include-dependencies")
+
+    setupRbacModule.prepareInstallRBAC.assert_not_called()
 
 
 def test_install_next_steps_reference_pipeline_service_account(app, tmp_path):

@@ -165,6 +165,39 @@ oc login --token $MUST_GATHER_TOKEN --server https://myocp.net
 mas must-gather --mas-instance-ids {{mas_instance_id}}
 ```
 
+By default the account can only read the MAS instance, plus the cluster-wide objects that must-gather needs to discover the rest. The other namespaces are opt-in, because they are shared with other MAS instances or are not known in advance:
+
+```bash
+# Also collect the dependencies in their default namespaces (SLS, Db2, MongoDB, Kafka, Grafana, cert-manager, CP4D, RHOAI and mas-pipelines)
+mas setup-rbac --mas-instance-id {{mas_instance_id}} --action must-gather --include-dependencies
+
+# Also collect an AI Service instance
+mas setup-rbac --mas-instance-id {{mas_instance_id}} --action must-gather --aiservice-instance-id {{aiservice_instance_id}}
+
+# Also collect other namespaces, for example a dependency installed in a non-default namespace or the tenant namespaces of AI Service.
+# Use the same list for 'mas must-gather --extra-namespaces'
+mas setup-rbac --mas-instance-id {{mas_instance_id}} --action must-gather --extra-namespaces db2u-custom,tenant1
+```
+
+Namespaces that do not exist are skipped. The options can be combined and the command can be run again to add namespaces.
+
+### What the must-gather permissions cover
+
+The permissions are scoped to a single MAS instance, which is the purpose of minimal RBAC. `mas setup-rbac` does not support a list of instance IDs for must-gather, so run it once per instance, or use a cluster administrator account to collect all the instances of a cluster. Always pass `--mas-instance-ids` when running `mas must-gather` with this service account.
+
+- **Always:** read only access to the core, application and pipelines namespaces of the instance, including `pods/exec` for the network tests and the reconcile logs, and to `openshift-marketplace`.
+- **Cluster wide, read only:** namespaces, nodes, the pods and events used to describe each node, CRDs, OLM package manifests, cluster RBAC, mirror and machine configuration (the latter two only for airgapped clusters), and the dependency resources used to discover the namespaces to collect (Db2, Kafka, MongoDB, Grafana, cert-manager, SLS, Cloud Pak for Data, Red Hat OpenShift AI, Service Mesh, AI Service).
+- **`--include-dependencies`:** the default namespaces of SLS (`ibm-sls` and `sls-{{mas_instance_id}}`), Db2 (`db2u`), MongoDB (`mongoce`), Kafka (`strimzi`, `amq-streams`), Grafana (`grafana5`), cert-manager, Cloud Pak for Data, Red Hat OpenShift AI and `mas-pipelines`. The dependencies are shared by every MAS instance of the cluster, so the account can read all the pods, logs and secrets of these namespaces. Only the SLS namespaces allow `pods/exec`.
+- **`--aiservice-instance-id`:** the `aiservice-<id>` and `aiservice-<id>-pipelines` namespaces.
+- **`--extra-namespaces`:** the same read only access as the dependencies, without `pods/exec`, in each namespace you list.
+
+Limits to be aware of:
+
+- The account can read secrets, including their data. `mas must-gather` removes the data from what it writes, but the account itself can read it.
+- Node descriptions need to list the pods and events of all namespaces.
+- The Service Mesh namespaces that hold Istio Gateways and VirtualServices are found at run time, so only those custom resources are collected unless you list the namespaces with `--extra-namespaces`.
+- Permissions that are not granted never stop `mas must-gather`: the affected resources are skipped and a warning is logged.
+
 Tip
 -------------------------------------------------------------------------------
 You can view the effective permissions of the MAS service accounts in specific namespaces using `oc auth` as below:

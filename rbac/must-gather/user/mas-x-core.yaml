@@ -102,28 +102,10 @@ rules:
       - get
       - list
 
-  # MAS Core Custom Resources
+  # Dynamic IBM CRDs in core namespace
+  # Wildcards because every IBM CRD is collected, so the core group cannot be limited to a list of kinds
   - apiGroups:
       - core.mas.ibm.com
-    resources:
-      - suites
-      - workspaces
-      - suiteapps
-      - idps
-      - users
-      - mongocfgs
-      - kafkacfgs
-      - bascfgs
-      - slscfgs
-      - smtpcfgs
-      - watxcfgs
-      - watsonxcfgs
-    verbs:
-      - get
-      - list
-
-  # Dynamic IBM CRDs in core namespace
-  - apiGroups:
       - config.mas.ibm.com
       - sbo.core.mas.ibm.com
       - internal.mas.ibm.com
