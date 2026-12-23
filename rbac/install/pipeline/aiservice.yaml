@@ -1,0 +1,563 @@
+# Applied only by "mas setup-rbac --aiservice-instance-id <id>", which renders both mas_instance_id and aiservice_instance_id.
+# This file is NOT listed in rbac/install/kustomization.yaml.
+#
+# It holds everything the install pipeline needs for AI Service when installed by "mas install":
+#   - the aiservice-<id> and aiservice-<id>-user namespaces
+#   - the dependencies installed for AI Service: MinIO and Red Hat OpenShift AI (RHOAI) with Serverless, ServiceMesh and Authorino
+#   - the delete permissions used only when an existing ODH install or RHOAI v2 install is found on the cluster
+#     (ODH to RHOAI migration, RHOAI v2 to v3 reinstall). On a clean cluster those are unused.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aiservice-{{ aiservice_instance_id }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aiservice-{{ aiservice_instance_id }}-user
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: minio
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-serverless
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: redhat-ods-operator
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: redhat-ods-applications
+---
+# Only used by the ODH to RHOAI migration cleanup
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: opendatahub
+---
+# -----------------------------------------------------------------------------
+# aiservice-<id>: ibm-aiservice operator and AIServiceApp
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice
+  namespace: aiservice-{{ aiservice_instance_id }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice
+  namespace: aiservice-{{ aiservice_instance_id }}
+rules:
+  # ibm-aiservice operator subscription
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # Entitlement, S3, DRO, JDBC and watsonx secrets, and the Issuer API key secret (--dns-provider cis)
+  # delete: config_wx removes the wx-certificates secret when no watsonx CA cert is supplied
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+
+  # AIServiceApp, and the AIServiceTenant CR on 9.1.x channels where it lives in this namespace
+  - apiGroups:
+      - aiservice.ibm.com
+    resources:
+      - aiserviceapps
+      - aiservicetenants
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+      - watch
+
+  # gencfg-aiservice task and Manage binding (--manage-aiservice-instance-id) read the aibroker Route
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    verbs:
+      - get
+
+  # Namespace scoped Issuers (--dns-provider cis in AI Service mode)
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - issuers
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+---
+# -----------------------------------------------------------------------------
+# aiservice-<id>-user: ibm-aiservice-tenant operator and AIServiceTenant
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-tenant
+  namespace: aiservice-{{ aiservice_instance_id }}-user
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-tenant
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-tenant
+  namespace: aiservice-{{ aiservice_instance_id }}-user
+rules:
+  # ibm-aiservice-tenant operator subscription
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # Entitlement, SLS, DRO and watsonx secrets. km-s3-secret and the pull secret are copied here with "oc apply --force",
+  # which deletes and re-creates the Secret when the patch fails
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+
+  - apiGroups:
+      - aiservice.ibm.com
+    resources:
+      - aiservicetenants
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+      - watch
+
+  # allow-to-isvc NetworkPolicy
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - create
+      - patch
+---
+# -----------------------------------------------------------------------------
+# minio: in-cluster S3 storage (--install-minio)
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:minio
+  namespace: minio
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:minio
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:minio
+  namespace: minio
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - services
+      - persistentvolumeclaims
+    verbs:
+      - get
+      - create
+      - patch
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+      - create
+      - patch
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    verbs:
+      - get
+      - create
+      - patch
+---
+# -----------------------------------------------------------------------------
+# RHOAI cluster scoped resources
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+rules:
+  # RHOAI requires scc patch for workaround to not update PVC settings by operator
+  # Only used when the RHOAI channel is "stable" (install-rhoai.yml)
+  - apiGroups:
+      - security.openshift.io
+    resources:
+      - securitycontextconstraints
+    resourceNames:
+      - openshift-ai-llminferenceservice-multi-node-scc
+      - openshift-ai-llminferenceservice-scc
+    verbs:
+      - get
+      - patch
+
+  # DSCInitialization (default-dsci) and DataScienceCluster (default-dsc) are cluster scoped
+  # delete and patch (scale down kserve, clear finalizers) are used only by the ODH migration and RHOAI v2 to v3 reinstall
+  - apiGroups:
+      - dscinitialization.opendatahub.io
+    resources:
+      - dscinitializations
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+  - apiGroups:
+      - datasciencecluster.opendatahub.io
+    resources:
+      - datascienceclusters
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+---
+# -----------------------------------------------------------------------------
+# openshift-operators: ServiceMesh service account and operator cleanup
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: openshift-operators
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: openshift-operators
+rules:
+  # "serverless" model deployment type creates the istio-operator service account for the ServiceMesh operator
+  # create cannot be restricted by name, so it is a separate rule
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+    verbs:
+      - create
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts
+    resourceNames:
+      - istio-operator
+    verbs:
+      - get
+      - patch
+      - delete
+
+  # ODH migration and RHOAI v2 to v3 reinstall: remove the operators and their CSVs
+  # CSV names include the operator version, so they cannot be restricted by name
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - clusterserviceversions
+    verbs:
+      - get
+      - list
+      - delete
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    resourceNames:
+      - opendatahub-operator
+      - authorino-operator
+      - servicemeshoperator
+    verbs:
+      - delete
+---
+# -----------------------------------------------------------------------------
+# openshift-serverless: only used with the "serverless" model deployment type
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: openshift-serverless
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: openshift-serverless
+rules:
+  # OpenShift Serverless operator subscription
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+  # Removed by the ODH migration and RHOAI v2 to v3 reinstall. The delete waits by polling with get
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    resourceNames:
+      - serverless-operator
+    verbs:
+      - delete
+---
+# -----------------------------------------------------------------------------
+# redhat-ods-operator: RHOAI operator
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: redhat-ods-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: redhat-ods-operator
+rules:
+  # RHOAI operator subscription (rhods-operator)
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+  # RHOAI v2 to v3 reinstall removes the rhods-operator Subscription and its CSV
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - clusterserviceversions
+    verbs:
+      - get
+      - list
+      - delete
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    resourceNames:
+      - rhods-operator
+    verbs:
+      - delete
+---
+# -----------------------------------------------------------------------------
+# redhat-ods-applications: RHOAI model controller network policy and (serverless only) Istio auth
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: redhat-ods-applications
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: redhat-ods-applications
+rules:
+  # allow-rhods-model-controller network policy. delete is used by the RHOAI v2 to v3 reinstall
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+  # Istio auth rules, only used with the "serverless" model deployment type
+  - apiGroups:
+      - security.istio.io
+    resources:
+      - peerauthentications
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+  - apiGroups:
+      - networking.istio.io
+    resources:
+      - destinationrules
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+---
+# -----------------------------------------------------------------------------
+# opendatahub: cleanup of an existing ODH install (ODH to RHOAI migration only)
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: opendatahub
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:aiservice-rhoai
+  namespace: opendatahub
+rules:
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    resourceNames:
+      - allow-odh-model-controller
+    verbs:
+      - get
+      - delete
+  - apiGroups:
+      - security.istio.io
+    resources:
+      - peerauthentications
+    resourceNames:
+      - default
+    verbs:
+      - get
+      - delete
+  - apiGroups:
+      - networking.istio.io
+    resources:
+      - destinationrules
+    resourceNames:
+      - ds-pipeline-instance
+      - minio-instance
+    verbs:
+      - get
+      - delete

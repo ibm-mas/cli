@@ -261,10 +261,17 @@ class Db2SettingsMixin:
             or self.getParam("db2_action_manage") == "install"
             or self.getParam("db2_action_facilities") == "install"
         ):
-            self.printDescription(
-                ["Db2 Universal Operator for v12 onwards requires to add a License activation key", "If you don't have a license press enter to continue."]
-            )
-            self.db2LicenseFileLocal = self.promptForFile("Db2 License file", envVar="DB2_LICENSE_FILE", default="", mustExist=False)
+            if getattr(self, "tuiMode", False):
+                # Under the Textual TUI there is no license file prompt: the
+                # upgrade pipeline launch does not consume db2LicenseFileLocal
+                # (see prepareUpgradeSecrets and the pipelinerun-upgrade
+                # template), so collecting a file here would silently drop it.
+                pass
+            else:
+                self.printDescription(
+                    ["Db2 Universal Operator for v12 onwards requires to add a License activation key", "If you don't have a license press enter to continue."]
+                )
+                self.db2LicenseFileLocal = self.promptForFile("Db2 License file", envVar="DB2_LICENSE_FILE", default="", mustExist=False)
             if self.showAdvancedOptions:
                 self.printH2("Installation Namespace")
                 self.promptForString("Install namespace", "db2_namespace", default="db2u")
@@ -324,6 +331,13 @@ class Db2SettingsMixin:
                         self.setParam("db2u_kind", "db2ucluster")
             else:
                 self.setParam("db2_namespace", "db2u")
+
+    def setDB2DefaultKind(self) -> None:
+        # Default the Db2 Custom Resource kind to Db2uCluster, unless the user has
+        # already selected a kind via --db2u-kind, so an explicit choice is not
+        # overridden (https://github.com/ibm-mas/cli/issues/2650)
+        if self.getParam("db2u_kind") == "":
+            self.setParam("db2u_kind", "db2ucluster")
 
     def setDB2DefaultChannel(self) -> None:
         # Set the default db2-Channel

@@ -1,0 +1,17 @@
+---
+# The upgrade command looks for the Manage application (verifyAppInstance) to decide whether Manage Foundation is needed.
+# The Manage namespace does not exist yet on this path, so it is created by namespaces.yaml and the user is bound here to the
+# same ClusterRole that user/mas-x-app.yaml binds when Manage is installed.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-user:mas-app-manage
+  namespace: mas-{{ mas_instance_id }}-manage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:upgrade-user:mas-app
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-user
+    namespace: mas-{{ mas_instance_id }}-pipelines

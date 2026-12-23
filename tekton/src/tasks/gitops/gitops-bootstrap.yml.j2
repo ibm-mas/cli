@@ -22,6 +22,31 @@ spec:
       type: string
     - name: github_pat
       type: string
+    # GitHub App authentication (takes priority over github_pat; providing github_app_id or github_app_installation_id requires all three App credentials)
+    - name: github_app_id
+      type: string
+      description: GitHub App ID. Providing github_app_id or github_app_installation_id selects GitHub App authentication, which requires the App ID, Installation ID and private key and fails if any is missing, even when github_pat is set
+      default: ""
+    - name: github_app_installation_id
+      type: string
+      description: GitHub App Installation ID
+      default: ""
+    - name: github_enterprise_api_url
+      type: string
+      description: GitHub Enterprise API base URL, e.g. https://github.ibm.com/api/v3
+      default: ""
+    - name: github_proxy
+      type: string
+      description: Optional proxy URL used by ArgoCD to access the GitHub repository
+      default: ""
+    - name: github_ca_cert
+      type: string
+      description: Optional CA certificate PEM content (public certificate, not a secret) to trust for the GitHub host
+      default: ""
+    - name: github_skip_server_verification
+      type: string
+      description: Skip TLS server verification, "true" or "false"
+      default: "false"
     - name: app_revision
       type: string
     - name: cli_version
@@ -65,6 +90,18 @@ spec:
         value: $(params.github_revision)
       - name: GITHUB_PAT
         value: $(params.github_pat)
+      - name: GITHUB_APP_ID
+        value: $(params.github_app_id)
+      - name: GITHUB_APP_INSTALLATION_ID
+        value: $(params.github_app_installation_id)
+      - name: GITHUB_ENTERPRISE_API_URL
+        value: $(params.github_enterprise_api_url)
+      - name: GITHUB_PROXY
+        value: $(params.github_proxy)
+      - name: GITHUB_CA_CERT
+        value: $(params.github_ca_cert)
+      - name: GITHUB_SKIP_SERVER_VERIFICATION
+        value: $(params.github_skip_server_verification)
       - name: APP_REVISION
         value: $(params.app_revision)
       - name: CLI_VERSION
@@ -83,6 +120,11 @@ spec:
         value: $(params.cluster_admin_role)
       - name: APPLICATION_ADMIN_ROLE
         value: $(params.application_admin_role)
+    # GITHUB_APP_PRIVATE_KEY (PEM content) is read from secure-properties. It is never a task parameter or command-line argument
+    envFrom:
+      - secretRef:
+          name: secure-properties
+          optional: true
   steps:
     - args:
       - |-
@@ -115,16 +157,43 @@ spec:
 
 
         echo "Start Bootstrap"
-        mas gitops-bootstrap \
-        --account-id $ACCOUNT_ID \
-        --sm-aws-secret-region $AVP_AWS_SECRET_REGION \
-        --sm-aws-secret-key $AVP_AWS_SECRET_KEY \
-        --sm-aws-access-key $AVP_AWS_ACCESS_KEY \
-        --github-url $GITHUB_URL \
-        --github-pat $GITHUB_PAT \
-        --github-revision $GITHUB_REVISION \
-        --app-revision $APP_REVISION \
-        --cli-version $CLI_VERSION
+        set -- \
+          --account-id "$ACCOUNT_ID" \
+          --sm-aws-secret-region "$AVP_AWS_SECRET_REGION" \
+          --sm-aws-secret-key "$AVP_AWS_SECRET_KEY" \
+          --sm-aws-access-key "$AVP_AWS_ACCESS_KEY" \
+          --github-url "$GITHUB_URL" \
+          --github-revision "$GITHUB_REVISION" \
+          --app-revision "$APP_REVISION" \
+          --cli-version "$CLI_VERSION"
+
+        # Authentication: the CLI uses the GitHub App when GITHUB_APP_ID or GITHUB_APP_INSTALLATION_ID is set (and then requires all
+        # three of ID, installation ID and GITHUB_APP_PRIVATE_KEY), otherwise the PAT. GITHUB_APP_PRIVATE_KEY is read by the CLI
+        # from the environment, never passed as an argument
+        if [ -n "$GITHUB_APP_ID" ]; then
+          set -- "$@" --github-app-id "$GITHUB_APP_ID"
+        fi
+        if [ -n "$GITHUB_APP_INSTALLATION_ID" ]; then
+          set -- "$@" --github-app-installation-id "$GITHUB_APP_INSTALLATION_ID"
+        fi
+        if [ -n "$GITHUB_ENTERPRISE_API_URL" ]; then
+          set -- "$@" --github-enterprise-api-url "$GITHUB_ENTERPRISE_API_URL"
+        fi
+        if [ -n "$GITHUB_PAT" ]; then
+          set -- "$@" --github-pat "$GITHUB_PAT"
+        fi
+
+        if [ -n "$GITHUB_PROXY" ]; then
+          set -- "$@" --github-proxy "$GITHUB_PROXY"
+        fi
+        if [ -n "$GITHUB_CA_CERT" ]; then
+          set -- "$@" --github-ca-cert "$GITHUB_CA_CERT"
+        fi
+        if [ -n "$GITHUB_SKIP_SERVER_VERIFICATION" ]; then
+          set -- "$@" --github-skip-server-verification "$GITHUB_SKIP_SERVER_VERIFICATION"
+        fi
+
+        mas gitops-bootstrap "$@"
 
         exit $?
       command:
