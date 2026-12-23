@@ -36,6 +36,7 @@ Collection is organized into collectors, selected with `--collectors` (comma-sep
 | `lic` | IBM Licensing operators and resources |
 | `pipelines` | OpenShift Pipelines (Tekton) resources |
 | `amlen` | IBM Amlen messaging resources |
+| `servicemesh` | Red Hat OpenShift Service Mesh resources |
 
 !!! note "Cert-manager collection"
     Cert-manager creates most of its resources in **workload namespaces** (for example `mas-inst1-core` or the SLS namespace), not in the operator namespace. The collector therefore works in two parts:
