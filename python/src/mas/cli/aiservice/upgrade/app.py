@@ -28,6 +28,16 @@ from kubernetes.dynamic.exceptions import ResourceNotFoundError
 
 logger = logging.getLogger(__name__)
 
+LLM_PARAMS = [
+    "aiservice_llm_provider",
+    "aiservice_llm_api_format",
+    "aiservice_watsonxai_url",
+    "aiservice_llm_model_id",
+    "aiservice_llm_client_id",
+    "aiservice_llm_client_secret",
+    "aiservice_llm_refresh_token",
+]
+
 
 class AiServiceUpgradeApp(BaseApp):
     def upgrade(self, argv):
@@ -45,6 +55,12 @@ class AiServiceUpgradeApp(BaseApp):
         # the pipeline's own default (empty) runs the pre-checks
         if args.skip_pre_check:
             self.setParam("skip_pre_check", "true")
+
+        # LLM provider settings: only rendered into the PipelineRun when set —
+        # the pipeline's own defaults (empty) leave the tenant secrets untouched
+        for llmParam in LLM_PARAMS:
+            if getattr(args, llmParam, None):
+                self.setParam(llmParam, getattr(args, llmParam))
 
         if aiserviceInstanceId is None:
             self.printH1("Set Target OpenShift Cluster")
@@ -108,6 +124,37 @@ class AiServiceUpgradeApp(BaseApp):
             # decisions of its own
             self.setParam("aiservice_channel", nextAiserviceChannel)
 
+        # Interactive mode: offer to switch the LLM provider as part of the upgrade
+        if args.aiservice_instance_id is None and not self.noConfirm and "aiservice_llm_provider" not in self.params:
+            self.printH1("LLM Provider Integration")
+            self.printDescription(
+                [
+                    "Optionally switch to another LLM provider as part of the upgrade, for example Google GEAP.",
+                    "Only the LLM settings in the existing tenant secrets are changed; the watsonx.ai credentials are kept.",
+                    "",
+                    "The OAuth client ID, client secret and refresh token must all be provided together.",
+                    "",
+                ]
+            )
+            if self.yesOrNo("Configure an LLM provider"):
+                self.promptForString("LLM provider, e.g. geap (optional)", "aiservice_llm_provider")
+                self.promptForString("LLM API format, e.g. openai (optional)", "aiservice_llm_api_format")
+                self.promptForString("LLM base URL of the new provider (optional)", "aiservice_watsonxai_url")
+                self.promptForString("LLM model ID (optional)", "aiservice_llm_model_id")
+                self.promptForString("LLM OAuth client ID (optional)", "aiservice_llm_client_id")
+                self.promptForString("LLM OAuth client secret (optional)", "aiservice_llm_client_secret", isPassword=True)
+                self.promptForString("LLM OAuth refresh token (optional)", "aiservice_llm_refresh_token", isPassword=True)
+
+        # Empty answers must not be sent to the pipeline: drop them so nothing is blanked out
+        for llmParam in [p for p in LLM_PARAMS if p in self.params and not self.params[p]]:
+            del self.params[llmParam]
+
+        llmOAuth = [self.params.get(p) for p in ["aiservice_llm_client_id", "aiservice_llm_client_secret", "aiservice_llm_refresh_token"]]
+        if any(llmOAuth) and not all(llmOAuth):
+            self.fatalError("--llm-client-id, --llm-client-secret and --llm-refresh-token must all be provided together")
+        if any(p in self.params for p in LLM_PARAMS) and "aiservice_llm_provider" not in self.params:
+            self.fatalError("--llm-provider is required when any other LLM option is set")
+
         if not self.licenseAccepted and not self.devMode:
             self.printH1("License Terms")
             self.printDescription(["To continue with the upgrade, you must accept the license terms:", self.licenses[nextAiserviceChannel]])
@@ -123,6 +170,18 @@ class AiServiceUpgradeApp(BaseApp):
         print_formatted_text(HTML(f"<LightSlateGrey>Current AI Service Channel ............. {currentAiserviceChannel}</LightSlateGrey>"))
         print_formatted_text(HTML(f"<LightSlateGrey>Next AI Service Channel ................ {nextAiserviceChannel}</LightSlateGrey>"))
         print_formatted_text(HTML(f"<LightSlateGrey>Skip Pre-Upgrade Checks ......... {self.skipPreCheck}</LightSlateGrey>"))
+        if "aiservice_llm_provider" in self.params:
+            print_formatted_text(HTML(f"<LightSlateGrey>LLM Provider ........................... {self.params['aiservice_llm_provider']}</LightSlateGrey>"))
+            if "aiservice_llm_api_format" in self.params:
+                print_formatted_text(
+                    HTML(f"<LightSlateGrey>LLM API Format ......................... {self.params['aiservice_llm_api_format']}</LightSlateGrey>")
+                )
+            if "aiservice_watsonxai_url" in self.params:
+                print_formatted_text(HTML(f"<LightSlateGrey>LLM Base URL .......................... {self.params['aiservice_watsonxai_url']}</LightSlateGrey>"))
+            if "aiservice_llm_model_id" in self.params:
+                print_formatted_text(HTML(f"<LightSlateGrey>LLM Model ID ........................... {self.params['aiservice_llm_model_id']}</LightSlateGrey>"))
+            if "aiservice_llm_client_id" in self.params:
+                print_formatted_text(HTML("<LightSlateGrey>LLM OAuth Credentials .................. ************</LightSlateGrey>"))
 
         if not self.noConfirm:
             print()
