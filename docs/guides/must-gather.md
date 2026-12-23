@@ -16,51 +16,13 @@ ignore_description: true
 ignore_epilog: true
 :::
 
-How it works
--------------------------------------------------------------------------------
-`mas must-gather` connects to the cluster with your current `oc login` session, discovers what is installed, and then collects it. It never changes anything on the cluster: it reads resources and logs, and runs a few read-only commands inside pods (see [Commands run inside pods](#commands-run-inside-pods)).
-
-1. **Prepare**: a timestamped directory (`<directory>/<YYYYMMDD-HHMMSS>/`) is created and a `must-gather.log` file is written into it.
-2. **Discover**: the CRDs of the cluster are read and a collection plan is built from the enabled collectors. The namespaces to collect are found at this stage (see [Which namespaces are collected](#which-namespaces-are-collected)). Nothing is collected yet.
-3. **Collect**: the planned tasks run in parallel (50 at a time) with a single progress bar. A task that fails is logged as a warning and skipped, it never stops the must-gather. A resource that you are not allowed to read is skipped in the same way.
-4. **Summarize**: the summary documents and the [web viewer](#web-viewer) are generated from the collected files.
-5. **Package**: the directory is compressed into `must-gather-<timestamp>.tgz` next to it. The uncompressed files are deleted unless `--keep-files` is set, and `--no-tar` (which requires `--keep-files`) skips the archive. When `--artifactory-token` and `--artifactory-upload-dir` (or the `ARTIFACTORY_TOKEN` and `ARTIFACTORY_UPLOAD_DIR` environment variables) are set, the archive is also uploaded.
-
-The `serve` and `summarize` subcommands only read an existing must-gather directory and do not need a cluster connection.
-
-### Which namespaces are collected
-
-Every namespace that is collected gets the same standard set of resources: ConfigMaps, Services, Deployments, StatefulSets, DaemonSets, ReplicaSets, Jobs, CronJobs, PersistentVolumeClaims, ServiceAccounts, Roles, RoleBindings, Routes, NetworkPolicies, Ingresses, Subscriptions, InstallPlans, OperatorConditions, Secrets (without their data) and every pod with its logs (unless `--no-logs` is set). On top of that, each namespace gets the custom resources of the collector that found it, and every CRD with `ibm` in its name.
-
-| Collector | Namespaces |
-|---|---|
-| `mas` | `mas-<instance>-<app>` for each instance (`--mas-instance-ids`, or every MAS instance of the cluster) and each application (`--mas-app-ids`) |
-| `pipelines` | `mas-<instance>-pipelines` and the cluster level `mas-pipelines`, when they exist |
-| `sls` | The SLS chosen as described in [SLS Collection](#sls-collection) |
-| `db2`, `kafka`, `mongodb`, `grafana`, `servicemesh` | Found from the cluster: the namespaces that hold a `Db2uCluster`, `Kafka`, `MongoDBCommunity`, `Grafana` or Istio `Gateway` / `VirtualService`. For Db2, the namespace in the `JdbcCfg` of each MAS instance is also used. |
-| `cert-manager`, `cp4d`, `rhoai` | The default namespaces, when they exist: `cert-manager` and `cert-manager-operator`; `ibm-cpd` and `ibm-cpd-operators`; `redhat-ods-operator` and `redhat-ods-applications` |
-| `aiservice` | `aiservice-<instance>`, its pipelines namespace, and the tenant namespaces, limited by `--aiservice-instance-ids` and `--aiservice-tenant-ids` |
-| `ocp` | `openshift-marketplace` and the cluster-scoped resources |
-| (`--extra-namespaces`) | Any other namespace you name |
-
-### Commands run inside pods
-
-To collect data that is not available from the Kubernetes API, must-gather runs these read-only commands inside pods:
-
-- `curl` against the MAS endpoints, for the network connectivity tests and the MAS system information (from the Core and Manage pods)
-- `find` and `tar`, to copy the operator reconcile logs and the Facilities and Amlen application logs out of their pods
-
-### Licensing information
-
-The `lic` collector reads the licensing information through the MAS Core API. It logs in with the superuser credentials of the instance (the `<instance>-credentials-superuser` secret in the core namespace) and the `<instance>-api` route. It is skipped, with a warning, for an instance where either cannot be read.
-
 Collectors
 -------------------------------------------------------------------------------
 Collection is organized into collectors, selected with `--collectors` (comma-separated, case-insensitive; all run by default):
 
 | Collector | Content |
 |---|---|
-| `ocp` | Cluster-scoped OpenShift resources: namespaces, nodes (with the pods and events of each node), cluster versions, infrastructure, CRDs, storage classes, cluster roles, OLM package manifests, and the catalog sources of `openshift-marketplace`. Image mirror and machine configurations are also collected when an air-gapped cluster is detected |
+| `ocp` | Cluster-scoped OpenShift resources: namespaces, nodes, cluster versions, operators (CSVs, subscriptions, install plans, catalog sources), CRDs, storage classes |
 | `db2` | Db2u clusters and supporting resources in the Db2 namespaces |
 | `kafka` | Kafka clusters (AMQ Streams / Strimzi) |
 | `mongodb` | MongoDBCommunity deployments |
@@ -71,10 +33,9 @@ Collection is organized into collectors, selected with `--collectors` (comma-sep
 | `mas` | MAS Core and MAS application namespaces |
 | `rhoai` | Red Hat OpenShift AI resources |
 | `aiservice` | MAS AI Service instances and tenants |
-| `lic` | MAS licensing information read through the MAS Core API (see [Licensing information](#licensing-information)) |
+| `lic` | IBM Licensing operators and resources |
 | `pipelines` | OpenShift Pipelines (Tekton) resources |
 | `amlen` | IBM Amlen messaging resources |
-| `servicemesh` | Istio and IstioCNI, and the Gateways and VirtualServices of the Service Mesh namespaces |
 
 !!! note "Cert-manager collection"
     Cert-manager creates most of its resources in **workload namespaces** (for example `mas-inst1-core` or the SLS namespace), not in the operator namespace. The collector therefore works in two parts:
@@ -106,10 +67,13 @@ Content
 │   │   └── mas-inst1-licensing.md               # Licensing summary
 │   ├── resources/
 │   │   ├── _cluster/                            # Cluster-scoped resources
-│   │   │   ├── clusterversions.md               # One index per resource type
+│   │   │   ├── clusterserviceversions.md        # One index per resource type
+│   │   │   ├── clusterversions.md
 │   │   │   ├── namespaces.md
 │   │   │   ├── nodes.md
 │   │   │   ├── subscriptions.md                 # Subscription summary
+│   │   │   ├── clusterserviceversions/
+│   │   │   │   └── <one YAML definition per ClusterServiceVersion>
 │   │   │   ├── certificaterequests/
 │   │   │   │   └── all-namespaces.yaml          # cert-manager, all namespaces
 │   │   │   └── ...
@@ -205,34 +169,29 @@ Summaries can be regenerated for an existing must-gather directory without conne
 mas-cli must-gather summarize --dir /mnt/home/must-gather/20230423-204411
 ```
 
-Requirements and permissions
+Running without cluster-admin
 -------------------------------------------------------------------------------
-You need to be logged in to the cluster (`oc login`) with an account that can read what you want to collect. A cluster administrator can collect everything. Otherwise, you can use the read-only account that `mas setup-rbac --action must-gather` creates: see [Minimal RBAC](../examples/minimal-rbac.md#must-gather) for how to create it and what each option grants.
+By default `mas must-gather` needs an account that can read the whole cluster. If you do not have cluster-admin access, a cluster administrator can create a read-only account for a MAS instance with `mas setup-rbac`:
 
-Whichever account you use, this is what must-gather needs to read:
+```bash
+# As a cluster administrator
+mas setup-rbac --mas-instance-id inst1 --action must-gather
+```
 
-| Scope | What | Why |
-|---|---|---|
-| Cluster wide | Namespaces, nodes, CRDs, storage classes, cluster roles and cluster role bindings, OLM package manifests, cluster version and infrastructure | `ocp` collector and discovery |
-| Cluster wide | Pods and events of all namespaces, and the node leases | Describing each node and the pods running on it |
-| Cluster wide | The custom resources of SLS, Db2, Kafka, MongoDB, Grafana, cert-manager, Cloud Pak for Data, Red Hat OpenShift AI, Service Mesh and AI Service | Finding the namespaces to collect |
-| Cluster wide, air-gapped clusters only | Image content source policies, image digest and tag mirror sets, machine configs and machine config pools | Air-gap detection |
-| Each collected namespace | The standard set of resources listed in [Which namespaces are collected](#which-namespaces-are-collected), including pods and pod logs and the custom resources of the collector | Collection |
-| MAS namespaces, SLS and AI Service namespaces | Permission to run commands in pods | Reconcile logs, connectivity tests and system information |
-| MAS core namespace | The `<instance>-credentials-superuser` secret and the `<instance>-api` route | `lic` collector |
+Then log in with the token of that account and run the must-gather for the same instance:
 
-If a permission is missing, the affected resources are skipped and a warning is written to `must-gather.log`, the must-gather still completes. If a whole discovery step cannot be read, the component it finds is silently left out, so a result with less content than expected usually means a permission is missing.
+```bash
+MUST_GATHER_TOKEN=$(oc -n mas-inst1-pipelines get secret mas-inst1-must-gather-token -o jsonpath="{.data.token}" | base64 -d)
+oc login --token $MUST_GATHER_TOKEN --server https://myocp.net
 
-!!! tip
-    When you run with a restricted account, always set `--mas-instance-ids`. Without it must-gather reads the `SlsCfg` of every MAS instance across the cluster to find the SLS, which a restricted account cannot do, and the SLS is not collected.
+mas must-gather -d /mnt/home/must-gather --mas-instance-ids inst1
+```
 
-Good to know
--------------------------------------------------------------------------------
-- **Secrets**: only the metadata and type of each secret are collected. The `data` and the `kubectl.kubernetes.io/last-applied-configuration` annotation are removed before the file is written.
-- **Review before sharing**: pod logs, ConfigMaps and resource definitions are collected as they are and can contain environment specific information such as host names, user names and configuration values. Review the archive before you send it outside your organization.
-- **Size and time**: the collection grows with the number of namespaces and pods, and the pod logs are the largest part. Use `--no-logs` for a faster and smaller collection, or `--collectors`, `--mas-instance-ids` and `--mas-app-ids` to narrow it down.
-- **Dependencies that are not installed** are skipped. The `Discovered … namespace(s)` lines in `must-gather.log` show what was found for each of them.
-- **A dependency in a non-default namespace** that cannot be found from its custom resources needs `--extra-namespaces`.
+- The account can only read the MAS instance it was created for, so always set `--mas-instance-ids`. Without it, the SLS of the instance is not found and is not collected.
+- The dependencies (SLS, Db2, MongoDB, Kafka, Grafana, cert-manager, Cloud Pak for Data, Red Hat OpenShift AI) and the AI Service are not included by default. Add `--include-dependencies`, `--aiservice-instance-id` and `--extra-namespaces` to `mas setup-rbac` to grant them, and use the same namespaces with `--extra-namespaces` when you run `mas must-gather`.
+- A resource that the account is not allowed to read is skipped and a warning is written to `must-gather.log`. The must-gather still completes, but with less content.
+
+See [Minimal RBAC](../examples/minimal-rbac.md#must-gather) for what each option grants.
 
 Examples
 -------------------------------------------------------------------------------
@@ -270,13 +229,6 @@ uvx mas-cli must-gather -d /mnt/home/must-gather --collectors mas --mas-instance
 
 # Collect only MAS and SLS, skip OCP and other dependencies
 uvx mas-cli must-gather -d /mnt/home/must-gather --collectors mas,sls --mas-instance-ids "inst3" --mas-app-ids "manage"
-```
-
-### Extra Namespaces
-Use `--extra-namespaces` to collect other namespaces with the standard set of resources, for example a dependency that is installed in a non-default namespace. If you use the account created by `mas setup-rbac`, give it access to the same namespaces with `mas setup-rbac --extra-namespaces`.
-
-```bash
-uvx mas-cli must-gather -d /mnt/home/must-gather --mas-instance-ids "inst1" --extra-namespaces "db2u-custom,tenant1"
 ```
 
 ### SLS Collection
