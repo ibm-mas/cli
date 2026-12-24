@@ -1,12 +1,16 @@
-# OPTIONAL: apply this file only when MongoDB Community is installed and you update it.
 # It is deliberately not listed in kustomization.yaml.  A RoleBinding cannot be created in a namespace that does not exist.
 #   oc apply -f mongodb.yaml
-# "mas update" re-runs the MongoDB Community install role to move the operator and the MongoDBCommunity instance to the
-# target version, so these are the same rules as the install pipeline plus the controlled-upgrade steps.
+# These rules are used whenever the update pipeline runs the mongodb role with mongodb_action=install, which "mas update"
+# sets for a major version upgrade.  The role then re-runs the whole install flow (CRD, RBAC, operator, certificates,
+# MongoDBCommunity CR, ServiceMonitor, dashboard) against the existing MongoDB, even when the version does not change.
+# With mongodb_action=none (the default) the role does nothing in the cluster and this file is not required.
 #
-# The rules are ClusterRoles and contain no namespace.  The three RoleBindings at the end are the only place the MongoDB
-# namespace appears, so access is limited to that one namespace.  The default namespace is "mongoce".  If yours is
-# different (the namespace "mas update" detected, or --mongodb-namespace), apply the file like this:
+# The role applies the Roles and RoleBindings of the MongoDB operator and database.  Kubernetes only allows that when the
+# applier already holds the same permissions, so the Role below includes the operator and database rules.
+#
+# The Role and RoleBinding are the only place the MongoDB namespace appears, so access is limited to that one
+# namespace.  The default namespace is "mongoce".  If yours is different (the namespace "mas update" detected, or
+# --mongodb-namespace), apply the file like this:
 #   sed 's/namespace: mongoce/namespace: <your-namespace>/' mongodb.yaml | oc apply -f -
 ---
 # Cluster-scoped rules, these cannot be granted by a RoleBinding
@@ -28,13 +32,13 @@ kind: ClusterRole
 metadata:
   name: mas:update-pipeline:mongodb-cluster
 rules:
-  # Operator install applies the MongoDBCommunity CRD
+  # The upgrade applies the MongoDBCommunity CRD of the new version (apply reads the existing CRD first)
   - apiGroups:
       - apiextensions.k8s.io
     resources:
       - customresourcedefinitions
     verbs:
-      - create
+      - get
       - patch
 
   # This allows us to configure the necessary anyuid permissions on the MongoDb namespace
@@ -46,20 +50,24 @@ rules:
       - anyuid
     verbs:
       - use
+  # "oc adm policy add-scc-to-user" reads the ClusterRoleBinding and then adds the service accounts to it
   - apiGroups:
       - rbac.authorization.k8s.io
     resources:
       - clusterrolebindings
+    resourceNames:
+      - system:openshift:scc:anyuid
     verbs:
+      - get
       - update
 ---
-# Namespaced rules.  Why ClusterRole: the MongoDB namespace is configurable and not known in advance, the rules are
-# only granted in the namespace of the RoleBinding below
 apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
+kind: Role
 metadata:
   name: mas:update-pipeline:mongodb
+  namespace: mongoce
 rules:
+  # The namespace is applied again
   - apiGroups:
       - ""
     resources:
@@ -67,15 +75,17 @@ rules:
     verbs:
       - patch
 
-  # The mongodb role checks for, creates and patches the MongoDBCommunity instance
+  # The RBAC of the operator and database is applied (rbac.yml.j2).  Only these Roles and RoleBindings can be changed.
   - apiGroups:
-      - mongodbcommunity.mongodb.com
+      - rbac.authorization.k8s.io
     resources:
-      - mongodbcommunity
+      - roles
+      - rolebindings
+    resourceNames:
+      - mongodb-kubernetes-operator
+      - mongodb-database
     verbs:
       - get
-      - list
-      - create
       - patch
   - apiGroups:
       - ""
@@ -83,95 +93,12 @@ rules:
       - serviceaccounts
     verbs:
       - get
-      - create
-      - patch
-  - apiGroups:
-      - ""
-    resources:
-      - pods
-    verbs:
-      - get
-      - list
-  - apiGroups:
-      - ""
-    resources:
-      - secrets
-      - configmaps
-    verbs:
-      - get
-      - create
-      - patch
-  - apiGroups:
-      - apps
-    resources:
-      - deployments
-    verbs:
-      - get
-      - create
-      - patch
-  - apiGroups:
-      - cert-manager.io
-    resources:
-      - issuers
-      - certificates
-    verbs:
-      - create
-      - patch
-  - apiGroups:
-      - monitoring.coreos.com
-    resources:
-      - servicemonitors
-    verbs:
-      - get
-      - create
       - patch
 
-  # A controlled upgrade scales the operator to 0 and back to 1, and deletes the StatefulSets
-  # so the new operator version can recreate them (controlled-upgrade.yml / install-mongo.yml)
-  - apiGroups:
-      - apps
-    resources:
-      - deployments/scale
-    verbs:
-      - patch
-  - apiGroups:
-      - apps
-    resources:
-      - statefulsets
-    verbs:
-      - get
-      - list
-      - delete
----
-# We need the same permissions that we will create RBAC for
-# See: ibm/mas_devops/roles/mongodb/templates/community/0.9.0/rbac.yml.j2
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: mas:update-pipeline:mongodb-database
-rules:
-  - apiGroups:
-      - ""
-    resources:
-      - secrets
-    verbs:
-      - get
-  - apiGroups:
-      - ""
-    resources:
-      - pods
-    verbs:
-      - patch
-      - delete
-      - get
----
-# We need the same permissions that we will create RBAC for
-# See: ibm/mas_devops/roles/mongodb/templates/community/0.9.0/rbac.yml.j2
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: mas:update-pipeline:mongodb-kubernetes-operator
-rules:
+  # We need the same permissions that we will create RBAC for, otherwise the Roles above cannot be applied.
+  # This is the union of the "mongodb-kubernetes-operator" and "mongodb-database" Roles, which also covers the
+  # lookups of pods, secrets and configmaps, and the StatefulSet lookups, waits and deletes of the upgrade.
+  # See: ibm/mas_devops/roles/mongodb/templates/community/0.12.0/rbac.yml.j2
   - apiGroups:
       - ""
     resources:
@@ -212,8 +139,55 @@ rules:
       - list
       - update
       - watch
+  # The operator Deployment is applied, then the pipeline waits for it to be Available
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+      - list
+      - watch
+      - patch
+  # The issuers and certificates are applied, then the pipeline waits for them to be Ready
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - issuers
+      - certificates
+    verbs:
+      - get
+      - list
+      - watch
+      - patch
+
+  # The upgrade scales the operator to 0 and back to 1 so the new operator version can recreate the StatefulSets
+  - apiGroups:
+      - apps
+    resources:
+      - deployments/scale
+    verbs:
+      - get
+      - patch
+
+  # Created only when missing (older installs may not have them)
+  - apiGroups:
+      - monitoring.coreos.com
+    resources:
+      - servicemonitors
+    verbs:
+      - get
+      - create
+  # The MongoDB dashboard for Grafana v4 or v5, whichever the cluster supports
+  - apiGroups:
+      - integreatly.org
+      - grafana.integreatly.org
+    resources:
+      - grafanadashboards
+    verbs:
+      - get
+      - create
 ---
-# The only namespace-specific part of this file
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
@@ -221,36 +195,8 @@ metadata:
   namespace: mongoce
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
+  kind: Role
   name: mas:update-pipeline:mongodb
-subjects:
-  - kind: ServiceAccount
-    name: mas-update-pipeline
-    namespace: mas-pipelines
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: mas:update-pipeline:mongodb-database
-  namespace: mongoce
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: mas:update-pipeline:mongodb-database
-subjects:
-  - kind: ServiceAccount
-    name: mas-update-pipeline
-    namespace: mas-pipelines
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: mas:update-pipeline:mongodb-kubernetes-operator
-  namespace: mongoce
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: mas:update-pipeline:mongodb-kubernetes-operator
 subjects:
   - kind: ServiceAccount
     name: mas-update-pipeline

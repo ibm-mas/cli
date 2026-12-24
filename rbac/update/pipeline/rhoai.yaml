@@ -1,0 +1,256 @@
+# odh_to_rhoai_migration when the opendatahub-operator Subscription exists in openshift-operators, or the rhods-operator
+# Subscription in redhat-ods-operator is v2).  It is deliberately not listed in kustomization.yaml.
+#   oc apply -f rhoai.yaml
+# "mas setup-rbac --action update" applies it when it detects either of those.
+#
+# The "update-rhoai" task runs the aiservice_rhoai role, the same role as the install pipeline, so these are the same RHOAI rules
+# as install/pipeline/aiservice.yaml.  The update pipeline never sets the model deployment type, so the role runs with the default
+# ("raw") and the rules that only the "serverless" type uses (openshift-serverless, ServiceMesh, Istio resources) are left out.
+#
+# redhat-ods-operator and redhat-ods-applications are created here.  The migration creates them anyway (apply_subscription creates
+# the operator namespace, the RHOAI operator creates the applications namespace), and a
+# RoleBinding can only be created in a namespace that exists.  Nothing in the role depends on whether they exist before it runs
+# (it looks at Subscriptions).
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: redhat-ods-operator
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: redhat-ods-applications
+---
+# -----------------------------------------------------------------------------
+# RHOAI cluster scoped resources
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:update-pipeline:rhoai
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:update-pipeline:rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:update-pipeline:rhoai
+rules:
+  # RHOAI requires scc patch for workaround to not update PVC settings by operator
+  # Only used when the RHOAI channel is "stable" (install-rhoai.yml)
+  - apiGroups:
+      - security.openshift.io
+    resources:
+      - securitycontextconstraints
+    resourceNames:
+      - openshift-ai-llminferenceservice-multi-node-scc
+      - openshift-ai-llminferenceservice-scc
+    verbs:
+      - get
+      - patch
+
+  # DSCInitialization (default-dsci) and DataScienceCluster (default-dsc) are cluster scoped
+  # delete and patch (scale down kserve, clear finalizers) are used by the ODH migration and RHOAI v2 to v3 reinstall
+  - apiGroups:
+      - dscinitialization.opendatahub.io
+    resources:
+      - dscinitializations
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+  - apiGroups:
+      - datasciencecluster.opendatahub.io
+    resources:
+      - datascienceclusters
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+---
+# -----------------------------------------------------------------------------
+# openshift-operators: Authorino operator subscription and ODH operator cleanup
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:rhoai
+  namespace: openshift-operators
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:rhoai
+  namespace: openshift-operators
+rules:
+  # The Authorino operator subscription is applied (get/create/patch), and apply_subscription also lists
+  # operatorgroups/subscriptions/installplans while waiting for the install to complete
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # ODH migration and RHOAI v2 to v3 reinstall: remove the operators and their CSVs
+  # CSV names include the operator version, so they cannot be restricted by name
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - clusterserviceversions
+    verbs:
+      - get
+      - list
+      - delete
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    resourceNames:
+      - opendatahub-operator
+      - authorino-operator
+    verbs:
+      - delete
+---
+# -----------------------------------------------------------------------------
+# redhat-ods-operator: RHOAI operator
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:rhoai
+  namespace: redhat-ods-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:rhoai
+  namespace: redhat-ods-operator
+rules:
+  # RHOAI operator subscription (rhods-operator)
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+  # RHOAI v2 to v3 reinstall removes the rhods-operator Subscription and its CSV
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - clusterserviceversions
+    verbs:
+      - get
+      - list
+      - delete
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    resourceNames:
+      - rhods-operator
+    verbs:
+      - delete
+---
+# -----------------------------------------------------------------------------
+# redhat-ods-applications: RHOAI model controller network policy
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:rhoai
+  namespace: redhat-ods-applications
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:rhoai
+  namespace: redhat-ods-applications
+rules:
+  # allow-rhods-model-controller network policy. delete is used by the RHOAI v2 to v3 reinstall
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+---
+# -----------------------------------------------------------------------------
+# opendatahub: cleanup of an existing ODH install (ODH to RHOAI migration only)
+# The namespace is not created here, it only exists when ODH is installed.
+# -----------------------------------------------------------------------------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:rhoai
+  namespace: opendatahub
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:rhoai
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:rhoai
+  namespace: opendatahub
+rules:
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    resourceNames:
+      - allow-odh-model-controller
+    verbs:
+      - get
+      - delete

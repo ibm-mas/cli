@@ -1,18 +1,60 @@
-# OPTIONAL: apply this file only when Db2 is installed.
 # It is deliberately not listed in kustomization.yaml.  A RoleBinding cannot be created in a namespace that does not exist.
 #   oc apply -f db2u.yaml
 #
-# The rules are a ClusterRole and contain no namespace.  The RoleBinding at the end is the only place the Db2
-# namespace appears, so access is limited to that one namespace.  The default namespace is "db2u".  If yours is
-# different (the namespace "mas update" detected, or --db2-namespace), apply the file like this:
+# The Role and RoleBinding are in the Db2 namespace.  The default namespace is "db2u".  If yours is different (the
+# namespace "mas update" detected, or --db2-namespace), apply the file like this:
 #   sed 's/namespace: db2u/namespace: <your-namespace>/' db2u.yaml | oc apply -f -
+# The "update-db2" task fails with "cannot list resource db2uclusters" in the Db2 namespace when this file is not applied.
 ---
-# Why ClusterRole: the Db2 namespace is configurable and not known in advance, the rules are only granted in the
-# namespace of the RoleBinding below
+# The Db2 role looks up the db2u-operator PackageManifest in the ibm-common-services namespace to find the default
+# channel.  Why ClusterRole: that namespace does not exist on clusters without Common Services, and a namespace that
+# does not exist cannot hold a Role.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:update-pipeline:db2u-packagemanifest
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:update-pipeline:db2u-packagemanifest
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
+  name: mas:update-pipeline:db2u-packagemanifest
+rules:
+  - apiGroups:
+      - packages.operators.coreos.com
+    resources:
+      - packagemanifests
+    resourceNames:
+      - db2u-operator
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
   name: mas:update-pipeline:db2u
+  namespace: db2u
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:db2u
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:db2u
+  namespace: db2u
 rules:
   # Db2 operator subscription is upgraded to the target channel (apply_subscription), which also looks up and
   # creates the operator group when the operator is moved into the Db2 namespace
@@ -36,6 +78,16 @@ rules:
     verbs:
       - get
       - list
+
+  # When ODLM runs in ibm-common-services, the old Db2 OperandRequest is removed from the Db2 namespace
+  # (see ibm-common-services.yaml for the subscription and CSV in ibm-common-services)
+  - apiGroups:
+      - operator.ibm.com
+    resources:
+      - operandrequests
+    verbs:
+      - get
+      - delete
 
   # The pipeline waits for the db2u-operator-manager deployment to be ready
   - apiGroups:
@@ -79,18 +131,3 @@ rules:
       - pods/exec
     verbs:
       - create
----
-# The only namespace-specific part of this file
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: mas:update-pipeline:db2u
-  namespace: db2u
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: mas:update-pipeline:db2u
-subjects:
-  - kind: ServiceAccount
-    name: mas-update-pipeline
-    namespace: mas-pipelines

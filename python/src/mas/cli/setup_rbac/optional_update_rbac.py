@@ -1,0 +1,170 @@
+#!/usr/bin/env python
+# *****************************************************************************
+# Copyright (c) 2026 IBM Corporation and other Contributors.
+#
+# All rights reserved. This program and the accompanying materials
+# are made available under the terms of the Eclipse Public License v1.0
+# which accompanies this distribution, and is available at
+# http://www.eclipse.org/legal/epl-v10.html
+#
+# *****************************************************************************
+
+"""
+Optional RBAC for the update pipeline.
+
+Most of the files in rbac/update/pipeline/ are listed in kustomization.yaml and are always applied.  The ones handled here are
+not: each one gives the update pipeline access to a dependency (Db2, Kafka, ...) in the namespace where that dependency is
+installed, and a RoleBinding cannot be created in a namespace that does not exist.  The dependency namespaces are not created
+by the update RBAC, because the update pipeline's dependency tasks use "the namespace does not exist" to mean "nothing to update".
+
+This module finds the dependencies installed on the cluster and renders the manifests that go with them.
+"""
+
+import logging
+import re
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+import yaml
+from kubernetes.dynamic import DynamicClient
+from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class OptionalUpdateManifest:
+    """An optional file from rbac/update/pipeline/ that applies to this cluster.
+
+    Attributes:
+        manifest: File name in rbac/update/pipeline/.
+        description: What was found on the cluster, shown to the user.
+        defaultNamespace: The namespace written in the file, for a file that works in a namespace that can be changed.
+        namespaces: Namespaces to apply the file to, replacing defaultNamespace.  The file is applied once per namespace.
+    """
+
+    manifest: str
+    description: str
+    defaultNamespace: Optional[str] = None
+    namespaces: list[str] = field(default_factory=list)
+
+
+def namespaceExists(dynClient: DynamicClient, name: str) -> bool:
+    """True when the namespace exists on the cluster."""
+    try:
+        dynClient.resources.get(api_version="v1", kind="Namespace").get(name=name)
+        return True
+    except NotFoundError:
+        return False
+
+
+def _instances(dynClient: DynamicClient, apiVersion: str, kind: str, namespace: Optional[str] = None) -> list[dict]:
+    """All instances of a custom resource, an empty list when the CRD is not installed."""
+    try:
+        api = dynClient.resources.get(api_version=apiVersion, kind=kind)
+        response = api.get(namespace=namespace) if namespace else api.get()
+        return response.to_dict()["items"]
+    except (ResourceNotFoundError, NotFoundError):
+        return []
+
+
+def _instanceNamespaces(dynClient: DynamicClient, apiVersion: str, kinds: list[str]) -> list[str]:
+    namespaces = set()
+    for kind in kinds:
+        for item in _instances(dynClient, apiVersion, kind):
+            namespaces.add(item["metadata"]["namespace"])
+    return sorted(namespaces)
+
+
+def _rhoaiV2Installed(dynClient: DynamicClient) -> bool:
+    """RHOAI v2 is replaced by v3 during the update (the same check as 'mas update')."""
+    try:
+        api = dynClient.resources.get(api_version="operators.coreos.com/v1alpha1", kind="Subscription")
+        subscription = api.get(namespace="redhat-ods-operator", name="rhods-operator").to_dict()
+    except (ResourceNotFoundError, NotFoundError):
+        return False
+    match = re.match(r"^rhods-operator\.v?(\d+)\.", subscription.get("status", {}).get("installedCSV", ""))
+    return bool(match) and int(match.group(1)) == 2
+
+
+def _odhInstalled(dynClient: DynamicClient) -> bool:
+    """ODH is migrated to RHOAI during the update (the same check as 'mas update')."""
+    subscriptions = _instances(dynClient, "operators.coreos.com/v1alpha1", "Subscription", namespace="openshift-operators")
+    return any(sub.get("spec", {}).get("name") == "opendatahub-operator" for sub in subscriptions)
+
+
+def detectOptionalUpdateManifests(dynClient: DynamicClient) -> list[OptionalUpdateManifest]:
+    """Find the optional update RBAC files that apply to the dependencies installed on the cluster."""
+    found: list[OptionalUpdateManifest] = []
+
+    # OpenShift Data Foundation and the Local Storage Operator, the manifest only has what exists
+    storageNamespaces = [ns for ns in ("openshift-storage", "openshift-local-storage") if namespaceExists(dynClient, ns)]
+    if storageNamespaces:
+        found.append(OptionalUpdateManifest("ocs.yaml", f"OpenShift Data Foundation ({', '.join(storageNamespaces)})"))
+
+    # IBM Db2
+    db2Namespaces = _instanceNamespaces(dynClient, "db2u.databases.ibm.com/v1", ["Db2uCluster", "Db2uInstance"])
+    if db2Namespaces:
+        found.append(OptionalUpdateManifest("db2u.yaml", f"IBM Db2 ({', '.join(db2Namespaces)})", "db2u", db2Namespaces))
+        # Db2 installed by Common Services, the manifest only applies when that namespace exists
+        found.append(OptionalUpdateManifest("ibm-common-services.yaml", "IBM Common Services (Db2)"))
+
+    # Apache Kafka
+    kafkaNamespaces = _instanceNamespaces(dynClient, "kafka.strimzi.io/v1beta2", ["Kafka"])
+    if kafkaNamespaces:
+        found.append(OptionalUpdateManifest("kafka.yaml", f"Apache Kafka ({', '.join(kafkaNamespaces)})", "strimzi", kafkaNamespaces))
+
+    # MongoDB Community Edition
+    mongoNamespaces = _instanceNamespaces(dynClient, "mongodbcommunity.mongodb.com/v1", ["MongoDBCommunity"])
+    if mongoNamespaces:
+        found.append(OptionalUpdateManifest("mongodb.yaml", f"MongoDB Community ({', '.join(mongoNamespaces)})", "mongoce", mongoNamespaces))
+
+    # Grafana Operator v4 is migrated to v5.  v4 is integreatly.org/v1alpha1, v5 is grafana.integreatly.org/v1beta1, so a v5 instance is never found here.
+    grafanaNamespaces = _instanceNamespaces(dynClient, "integreatly.org/v1alpha1", ["Grafana"])
+    if grafanaNamespaces:
+        found.append(OptionalUpdateManifest("grafana.yaml", f"Grafana Operator v4 ({', '.join(grafanaNamespaces)})", "grafana", grafanaNamespaces))
+
+    # Cloud Pak for Data is only updated when there is a single instance, in ibm-cpd (the same rules as 'mas update')
+    cpds = _instances(dynClient, "cpd.ibm.com/v1", "Ibmcpd")
+    if len(cpds) == 1 and cpds[0]["metadata"]["namespace"] == "ibm-cpd":
+        found.append(OptionalUpdateManifest("cp4d.yaml", "IBM Cloud Pak for Data (ibm-cpd)"))
+
+    # Open Data Hub or RHOAI v2 is replaced by RHOAI v3
+    if _odhInstalled(dynClient):
+        found.append(OptionalUpdateManifest("rhoai.yaml", "Open Data Hub, migrated to Red Hat OpenShift AI"))
+    elif _rhoaiV2Installed(dynClient):
+        found.append(OptionalUpdateManifest("rhoai.yaml", "Red Hat OpenShift AI v2, replaced by v3"))
+
+    return found
+
+
+def renderOptionalUpdateManifest(
+    content: str,
+    namespaceExists: Callable[[str], bool],
+    defaultNamespace: Optional[str] = None,
+    namespace: Optional[str] = None,
+) -> str:
+    """Render a manifest for one namespace.
+
+    The namespace the file is written for is replaced with the one found on the cluster.  Documents in a namespace that does not
+    exist are removed, because they cannot be created: for example the Local Storage Operator part of ocs.yaml when only
+    OpenShift Data Foundation is installed.  A Namespace in the file counts as existing, those are created on purpose.
+
+    Returns:
+        str: The manifest, or an empty string when nothing in it can be applied.
+    """
+    if defaultNamespace and namespace and namespace != defaultNamespace:
+        content = re.sub(rf"(?m)^(\s*namespace:\s*){re.escape(defaultNamespace)}\s*$", rf"\g<1>{namespace}", content)
+
+    docs = [doc for doc in yaml.safe_load_all(content) if doc]
+    createdNamespaces = {doc["metadata"]["name"] for doc in docs if doc.get("kind") == "Namespace"}
+
+    kept = []
+    for doc in docs:
+        docNamespace = doc.get("metadata", {}).get("namespace")
+        if docNamespace and docNamespace not in createdNamespaces and not namespaceExists(docNamespace):
+            logger.debug(f"Skipping {doc.get('kind')}/{doc['metadata'].get('name')}: namespace {docNamespace} does not exist")
+            continue
+        kept.append(doc)
+
+    return yaml.safe_dump_all(kept, sort_keys=False) if kept else ""

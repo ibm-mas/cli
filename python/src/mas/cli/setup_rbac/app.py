@@ -17,6 +17,7 @@ from halo import Halo
 
 from ..cli import BaseApp
 from .argParser import setupRBACArgParser
+from .optional_update_rbac import detectOptionalUpdateManifests, namespaceExists, renderOptionalUpdateManifest
 from mas.devops.mas import getInstalledApps, getMasChannel
 from mas.devops.tekton import prepareInstallRBAC
 
@@ -88,6 +89,40 @@ class SetupRBACApp(BaseApp):
                 f.write("resources:\n  - aiservice.yaml\n")
             prepareInstallRBAC(dynClient=self.dynamicClient, namespace=pipelineNamespace, instanceId=instanceId, installRBACDir=tmpDir)
 
+    def applyOptionalUpdateRBAC(self, pipelineNamespace: str, bundleDir: str) -> None:
+        """
+        Apply the optional update RBAC files (Db2, Kafka, MongoDB, ...) for the dependencies installed on the cluster.
+        These files are not part of the update kustomization, because their RoleBindings need the dependency's namespace to exist.
+        Each is applied to the namespaces where the dependency was found, without creating those namespaces.
+        """
+        namespaceCache: dict[str, bool] = {}
+
+        def exists(name: str) -> bool:
+            if name not in namespaceCache:
+                namespaceCache[name] = namespaceExists(self.dynamicClient, name)
+            return namespaceCache[name]
+
+        for optional in detectOptionalUpdateManifests(self.dynamicClient):
+            manifestPath = path.join(bundleDir, "pipeline", optional.manifest)
+            if not path.isfile(manifestPath):
+                logger.warning(f"Optional update RBAC manifest not found at {manifestPath}, skipping")
+                continue
+
+            with open(manifestPath, "r") as f:
+                content = f.read()
+
+            # A namespace-specific file is applied once per namespace where the dependency was found
+            rendered = [renderOptionalUpdateManifest(content, exists, optional.defaultNamespace, ns) for ns in (optional.namespaces or [None])]
+            for manifest in filter(None, rendered):
+                with tempfile.TemporaryDirectory() as tmpDir:
+                    with open(path.join(tmpDir, optional.manifest), "w") as f:
+                        f.write(manifest)
+                    with open(path.join(tmpDir, "kustomization.yaml"), "w") as f:
+                        f.write(f"resources:\n  - {optional.manifest}\n")
+                    prepareInstallRBAC(dynClient=self.dynamicClient, namespace=pipelineNamespace, instanceId="", installRBACDir=tmpDir)
+            if any(rendered):
+                logger.info(f"Applied optional update RBAC {optional.manifest} for {optional.description}")
+
     def _applySupplementalRBAC(
         self,
         action: str,
@@ -103,6 +138,9 @@ class SetupRBACApp(BaseApp):
 
         if action == "install" and aiserviceInstanceId and path.isfile(path.join(bundleDir, "pipeline", "aiservice.yaml")):
             self.applyAIServiceRBAC(pipelineNamespace, instanceId, aiserviceInstanceId, bundleDir)
+
+        if action == "update":
+            self.applyOptionalUpdateRBAC(pipelineNamespace, bundleDir)
 
     def setupRBAC(self, argv):
         """

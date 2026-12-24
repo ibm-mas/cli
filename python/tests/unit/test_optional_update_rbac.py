@@ -1,0 +1,294 @@
+# *****************************************************************************
+# Copyright (c) 2026 IBM Corporation and other Contributors.
+#
+# All rights reserved. This program and the accompanying materials
+# are made available under the terms of the Eclipse Public License v1.0
+# which accompanies this distribution, and is available at
+# http://www.eclipse.org/legal/epl-v10.html
+# *****************************************************************************
+
+"""Unit tests for the optional RBAC of 'mas setup-rbac --action update'."""
+
+from os import path
+from unittest.mock import MagicMock, patch
+
+import pytest
+import yaml
+from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+
+from mas.cli.setup_rbac.app import SetupRBACApp
+from mas.cli.setup_rbac.optional_update_rbac import detectOptionalUpdateManifests, renderOptionalUpdateManifest
+
+_PIPELINE_DIR = path.join(path.dirname(__file__), "..", "..", "..", "rbac", "update", "pipeline")
+_OPTIONAL_MANIFESTS = ["ocs.yaml", "db2u.yaml", "ibm-common-services.yaml", "kafka.yaml", "mongodb.yaml", "grafana.yaml", "cp4d.yaml", "rhoai.yaml"]
+
+
+class _FakeCluster:
+    """A dynamic client with a set of namespaces and custom resource instances.
+
+    instances maps (apiVersion, kind) to a list of (namespace, extra fields); a (apiVersion, kind) that is not a key is a CRD that
+    is not installed.
+    """
+
+    def __init__(self, namespaces=(), instances=None):
+        self.namespaces = set(namespaces)
+        self.instances = instances or {}
+        self.resources = MagicMock()
+        self.resources.get.side_effect = self._getResource
+
+    def _getResource(self, api_version, kind):
+        if (api_version, kind) == ("v1", "Namespace"):
+            api = MagicMock()
+            api.get.side_effect = self._getNamespace
+            return api
+        if (api_version, kind) not in self.instances:
+            raise ResourceNotFoundError(f"{api_version}/{kind}")
+
+        def get(name=None, namespace=None):
+            items = [
+                {"metadata": {"namespace": ns, "name": name or kind.lower()}, **extra}
+                for ns, extra in self.instances[(api_version, kind)]
+                if namespace is None or ns == namespace
+            ]
+            if name is not None:
+                if not items:
+                    raise NotFoundError(MagicMock(status=404, reason="Not Found", data="{}"))
+                return MagicMock(to_dict=lambda: items[0])
+            return MagicMock(to_dict=lambda: {"items": items})
+
+        api = MagicMock()
+        api.get.side_effect = get
+        return api
+
+    def _getNamespace(self, name):
+        if name not in self.namespaces:
+            raise NotFoundError(MagicMock(status=404, reason="Not Found", data="{}"))
+        return MagicMock()
+
+
+def _detected(cluster):
+    return {m.manifest: m for m in detectOptionalUpdateManifests(cluster)}
+
+
+# --- renderOptionalUpdateManifest -------------------------------------------------------------------------------------------
+
+_SAMPLE = """
+# namespace: db2u in a comment is not changed
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: created
+---
+kind: RoleBinding
+metadata:
+  name: a
+  namespace: db2u
+subjects:
+  - kind: ServiceAccount
+    name: sa
+    namespace: mas-pipelines
+---
+kind: RoleBinding
+metadata: {name: b, namespace: db2u2}
+---
+kind: RoleBinding
+metadata: {name: c, namespace: created}
+---
+kind: RoleBinding
+metadata: {name: d, namespace: missing}
+---
+kind: ClusterRole
+metadata: {name: e}
+"""
+
+
+def _render(content, existing, defaultNamespace=None, namespace=None):
+    out = renderOptionalUpdateManifest(content, lambda ns: ns in existing, defaultNamespace, namespace)
+    return [(d["kind"], d["metadata"]["name"], d["metadata"].get("namespace")) for d in yaml.safe_load_all(out)] if out else []
+
+
+def test_render_replaces_only_the_default_namespace():
+    docs = _render(_SAMPLE, existing={"mydb2", "db2u2"}, defaultNamespace="db2u", namespace="mydb2")
+    assert ("RoleBinding", "a", "mydb2") in docs
+    # db2u2 is a different namespace that only starts with the default, the service account namespace is also not changed
+    assert ("RoleBinding", "b", "db2u2") in docs
+    out = renderOptionalUpdateManifest(_SAMPLE, lambda ns: True, "db2u", "mydb2")
+    assert "namespace: mas-pipelines" in out
+
+
+def test_render_drops_documents_in_namespaces_that_do_not_exist():
+    docs = _render(_SAMPLE, existing={"db2u"})
+    assert ("RoleBinding", "a", "db2u") in docs
+    assert ("RoleBinding", "b", "db2u2") not in docs
+    assert ("RoleBinding", "d", "missing") not in docs
+
+
+def test_render_keeps_namespaces_created_by_the_file_and_cluster_scoped_documents():
+    docs = _render(_SAMPLE, existing=set())
+    assert ("Namespace", "created", None) in docs
+    assert ("RoleBinding", "c", "created") in docs
+    assert ("ClusterRole", "e", None) in docs
+
+
+def test_render_returns_nothing_when_no_document_can_be_applied():
+    assert renderOptionalUpdateManifest("kind: Role\nmetadata: {name: a, namespace: missing}\n", lambda ns: False) == ""
+
+
+# --- the manifests in rbac/update/pipeline ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("manifest", _OPTIONAL_MANIFESTS)
+def test_optional_manifests_are_valid_and_not_in_the_default_bundle(manifest):
+    with open(path.join(_PIPELINE_DIR, manifest)) as f:
+        docs = [d for d in yaml.safe_load_all(f) if d]
+    assert docs
+    for doc in docs:
+        assert {"apiVersion", "kind", "metadata"} <= set(doc)
+    with open(path.join(_PIPELINE_DIR, "..", "kustomization.yaml")) as f:
+        assert f"pipeline/{manifest}" not in yaml.safe_load(f)["resources"]
+
+
+@pytest.mark.parametrize("manifest", _OPTIONAL_MANIFESTS)
+def test_optional_manifests_render_with_all_namespaces_present(manifest):
+    with open(path.join(_PIPELINE_DIR, manifest)) as f:
+        content = f.read()
+    out = renderOptionalUpdateManifest(content, lambda ns: True)
+    assert len(list(yaml.safe_load_all(out))) == len([d for d in yaml.safe_load_all(content) if d])
+
+
+@pytest.mark.parametrize(
+    "manifest, defaultNamespace",
+    [("db2u.yaml", "db2u"), ("kafka.yaml", "strimzi"), ("mongodb.yaml", "mongoce"), ("grafana.yaml", "grafana")],
+)
+def test_namespace_specific_manifests_move_to_another_namespace(manifest, defaultNamespace):
+    with open(path.join(_PIPELINE_DIR, manifest)) as f:
+        content = f.read()
+    out = renderOptionalUpdateManifest(content, lambda ns: True, defaultNamespace, "custom")
+    namespaces = {d["metadata"].get("namespace") for d in yaml.safe_load_all(out)}
+    assert "custom" in namespaces
+    assert defaultNamespace not in namespaces
+
+
+def test_rhoai_and_grafana_create_only_the_namespaces_that_the_update_creates_anyway():
+    created = {}
+    for manifest in ("grafana.yaml", "rhoai.yaml"):
+        with open(path.join(_PIPELINE_DIR, manifest)) as f:
+            created[manifest] = {d["metadata"]["name"] for d in yaml.safe_load_all(f) if d and d["kind"] == "Namespace"}
+    assert created["grafana.yaml"] == {"grafana5"}
+    assert created["rhoai.yaml"] == {"redhat-ods-operator", "redhat-ods-applications"}
+
+
+# --- detectOptionalUpdateManifests ------------------------------------------------------------------------------------------
+
+
+def test_nothing_is_detected_on_a_cluster_without_dependencies():
+    assert detectOptionalUpdateManifests(_FakeCluster()) == []
+
+
+def test_db2_is_detected_in_every_namespace_with_an_instance():
+    cluster = _FakeCluster(
+        instances={
+            ("db2u.databases.ibm.com/v1", "Db2uCluster"): [("db2u", {})],
+            ("db2u.databases.ibm.com/v1", "Db2uInstance"): [("other", {})],
+        }
+    )
+    detected = _detected(cluster)
+    assert detected["db2u.yaml"].namespaces == ["db2u", "other"]
+    assert detected["db2u.yaml"].defaultNamespace == "db2u"
+    assert "ibm-common-services.yaml" in detected
+
+
+def test_a_db2_namespace_without_an_instance_is_not_detected():
+    assert _detected(_FakeCluster(namespaces={"db2u"})) == {}
+
+
+def test_storage_is_detected_from_the_namespaces():
+    assert list(_detected(_FakeCluster(namespaces={"openshift-storage"}))) == ["ocs.yaml"]
+    assert list(_detected(_FakeCluster(namespaces={"openshift-local-storage"}))) == ["ocs.yaml"]
+
+
+def test_kafka_and_mongodb_are_detected():
+    cluster = _FakeCluster(
+        instances={
+            ("kafka.strimzi.io/v1beta2", "Kafka"): [("amq", {})],
+            ("mongodbcommunity.mongodb.com/v1", "MongoDBCommunity"): [("mongoce", {})],
+        }
+    )
+    detected = _detected(cluster)
+    assert detected["kafka.yaml"].namespaces == ["amq"]
+    assert detected["mongodb.yaml"].namespaces == ["mongoce"]
+
+
+def test_grafana_v5_is_not_reported_as_grafana_v4():
+    v5Only = _FakeCluster(instances={("grafana.integreatly.org/v1beta1", "Grafana"): [("grafana5", {})]})
+    assert detectOptionalUpdateManifests(v5Only) == []
+    v4 = _FakeCluster(instances={("integreatly.org/v1alpha1", "Grafana"): [("grafana", {})]})
+    assert _detected(v4)["grafana.yaml"].namespaces == ["grafana"]
+
+
+@pytest.mark.parametrize(
+    "instances, expected",
+    [
+        ([("ibm-cpd", {})], True),
+        ([("elsewhere", {})], False),
+        ([("ibm-cpd", {}), ("other", {})], False),
+        ([], False),
+    ],
+)
+def test_cp4d_is_detected_only_for_a_single_instance_in_ibm_cpd(instances, expected):
+    assert ("cp4d.yaml" in _detected(_FakeCluster(instances={("cpd.ibm.com/v1", "Ibmcpd"): instances}))) is expected
+
+
+def test_rhoai_is_detected_for_odh_and_for_rhoai_v2_but_not_v3():
+    subscriptions = ("operators.coreos.com/v1alpha1", "Subscription")
+    odh = _FakeCluster(instances={subscriptions: [("openshift-operators", {"spec": {"name": "opendatahub-operator"}})]})
+    assert "rhoai.yaml" in _detected(odh)
+
+    v2 = _FakeCluster(instances={subscriptions: [("redhat-ods-operator", {"status": {"installedCSV": "rhods-operator.2.25.0"}})]})
+    assert "rhoai.yaml" in _detected(v2)
+
+    v3 = _FakeCluster(instances={subscriptions: [("redhat-ods-operator", {"status": {"installedCSV": "rhods-operator.3.0.0"}})]})
+    assert "rhoai.yaml" not in _detected(v3)
+
+
+# --- SetupRBACApp.applyOptionalUpdateRBAC ------------------------------------------------------------------------------------
+
+_PATCH_BASE = "mas.cli.setup_rbac.app"
+
+
+def _makeApp(cluster) -> SetupRBACApp:
+    app = SetupRBACApp.__new__(SetupRBACApp)
+    app._dynClient = cluster
+    return app
+
+
+def test_apply_optional_update_rbac_applies_a_bundle_per_namespace_and_never_creates_namespaces():
+    cluster = _FakeCluster(
+        namespaces={"db2u", "other", "openshift-storage"},
+        instances={("db2u.databases.ibm.com/v1", "Db2uCluster"): [("db2u", {}), ("other", {})]},
+    )
+    applied = []
+
+    def capture(**kwargs):
+        with open(path.join(kwargs["installRBACDir"], "kustomization.yaml")) as f:
+            manifest = yaml.safe_load(f)["resources"][0]
+        with open(path.join(kwargs["installRBACDir"], manifest)) as f:
+            applied.append((manifest, list(yaml.safe_load_all(f))))
+
+    with patch(f"{_PATCH_BASE}.prepareInstallRBAC", side_effect=capture) as prepare:
+        _makeApp(cluster).applyOptionalUpdateRBAC("mas-pipelines", path.join(_PIPELINE_DIR, ".."))
+
+    # ocs.yaml once (only the namespaces that exist), db2u.yaml once for each of the two namespaces
+    assert [name for name, _ in applied] == ["ocs.yaml", "db2u.yaml", "db2u.yaml"]
+    assert all(call.kwargs["namespace"] == "mas-pipelines" and call.kwargs["instanceId"] == "" for call in prepare.call_args_list)
+    db2Namespaces = [{d["metadata"]["namespace"] for d in docs if d["kind"] == "RoleBinding"} for name, docs in applied if name == "db2u.yaml"]
+    assert db2Namespaces == [{"db2u"}, {"other"}]
+    ocsNamespaces = {d["metadata"].get("namespace") for d in applied[0][1]}
+    assert "openshift-local-storage" not in ocsNamespaces
+    assert not [d for _, docs in applied for d in docs if d["kind"] == "Namespace"]
+
+
+def test_apply_optional_update_rbac_does_nothing_without_dependencies():
+    with patch(f"{_PATCH_BASE}.prepareInstallRBAC") as prepare:
+        _makeApp(_FakeCluster()).applyOptionalUpdateRBAC("mas-pipelines", path.join(_PIPELINE_DIR, ".."))
+    prepare.assert_not_called()
