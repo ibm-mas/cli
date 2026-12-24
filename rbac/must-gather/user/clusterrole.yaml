@@ -76,6 +76,15 @@ rules:
       - get
       - list
 
+  # IBM Licensing Service, a cluster scoped resource
+  - apiGroups:
+      - operator.ibm.com
+    resources:
+      - ibmlicensings
+    verbs:
+      - get
+      - list
+
   # Cluster nodes and namespaces discovery
   - apiGroups:
       - ""
