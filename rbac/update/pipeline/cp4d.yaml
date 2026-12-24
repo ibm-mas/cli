@@ -46,6 +46,16 @@ rules:
       - patch
       - update
 
+  # The namespace-scoped charts are installed with `helm upgrade -i --create-namespace` (create_namespace: true).  For a release that
+  # does not exist yet (e.g. a component moving from OLM to Helm) Helm sends a namespace create request even when the namespace
+  # already exists, so it fails with 403 without this.  It cannot be limited by name: a create request carries no name.
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - create
+
   # The chart ClusterRoles grant more than the pipeline holds (nodes, webhooks, CRDs, secrets, ...), which needs escalate, and
   # ClusterRoleBindings to them need bind. bind also covers authorize-user-cpd-admin.yml (all CPD versions), which runs
   # `oc adm policy add-role-to-user admin` to create a RoleBinding to the admin ClusterRole in the CPD namespaces. Neither can be
