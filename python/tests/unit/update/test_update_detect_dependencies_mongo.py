@@ -207,7 +207,7 @@ def test_detectMongoDb_multi_major_jump_returns_ok_false():
     assert "cannot be updated directly" in result.message
     assert "4.4.21" in result.message
     assert "6.0.12" in result.message
-    assert stub.getParam("mongodb_action") == ""
+    assert stub.getParam("mongodb_action") == "none"
 
 
 def test_detectMongoDb_6_to_8_jump_returns_ok_false():
