@@ -80,9 +80,23 @@ rules:
       - get
       - list
 
-  # IBM CRDs of the dependencies, for example the Operand Deployment Lifecycle Manager resources of Cloud Pak for Data
+  # IBM CRDs of the dependencies: the Operand Deployment Lifecycle Manager resources, the truststores of SLS, and the Cloud Pak for Data,
+  # Db2 backup and log, OpenSearch, Redis and watsonx.data resources
   - apiGroups:
       - operator.ibm.com
+      - truststore-mgr.ibm.com
+      - zen.cpd.ibm.com
+      - ws.cpd.ibm.com
+      - wml.cpd.ibm.com
+      - ccs.cpd.ibm.com
+      - ae.cpd.ibm.com
+      - datarefinery.cpd.ibm.com
+      - db2ubnr.databases.ibm.com
+      - db2ulog.databases.ibm.com
+      - opensearch.cloudpackopen.ibm.com
+      - redis.ibm.com
+      - runtimes.ibm.com
+      - wxd.ibm.com
     resources:
       - "*"
     verbs:

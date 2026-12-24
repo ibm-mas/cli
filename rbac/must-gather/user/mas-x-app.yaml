@@ -94,7 +94,9 @@ rules:
   - apiGroups:
       - apps.mas.ibm.com
       - iot.ibm.com
+      - components.iot.ibm.com
       - addons.mas.ibm.com
+      - truststore-mgr.ibm.com
     resources:
       - "*"
     verbs:

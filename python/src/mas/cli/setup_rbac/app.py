@@ -54,10 +54,12 @@ class SetupRBACApp(BaseApp):
         For new installations ('install'), returns None so all application RBAC resources are created.
         For 'uninstall', also returns None: the uninstall pipeline always works through every application, so RBAC is created
         for all of them.
+        For 'must-gather', also returns None: it collects every application namespace that exists, including those of applications that
+        are not reported as installed, and the namespaces that do not exist are skipped.
         For commands operating on existing instances ('upgrade', 'update', etc.), queries the cluster
         for installed applications to only apply RBAC for active namespaces.
         """
-        if action in ("install", "uninstall"):
+        if action in ("install", "uninstall", "must-gather"):
             return None
         return getInstalledApps(self.dynamicClient, instanceId)
 

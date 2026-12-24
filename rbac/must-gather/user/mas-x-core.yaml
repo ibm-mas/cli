@@ -110,6 +110,7 @@ rules:
       - sbo.core.mas.ibm.com
       - internal.mas.ibm.com
       - addons.mas.ibm.com
+      - truststore-mgr.ibm.com
     resources:
       - "*"
     verbs:

@@ -163,6 +163,16 @@ def test_must_gather_omits_pipeline_service_account(app, tmp_path):
     assert "--service-account" not in steps[1]
 
 
+def test_must_gather_scopes_to_all_applications(app, tmp_path):
+    """GIVEN the must-gather action WHEN setupRBAC runs THEN RBAC is not limited to the installed apps."""
+    bundleDir = makeBundle(tmp_path / "must-gather")
+
+    run(app, bundleDir, "-i", "inst1", "--action", "must-gather")
+
+    setupRbacModule.getInstalledApps.assert_not_called()
+    assert setupRbacModule.prepareInstallRBAC.call_args.kwargs["apps"] is None
+
+
 def test_must_gather_skips_missing_namespaces(app, tmp_path):
     """GIVEN the must-gather action WHEN setupRBAC runs THEN bindings in namespaces that do not exist are skipped."""
     bundleDir = makeBundle(tmp_path / "must-gather")
