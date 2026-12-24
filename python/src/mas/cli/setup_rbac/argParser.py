@@ -18,7 +18,7 @@ setupRBACArgParser = argparse.ArgumentParser(
     description="\n".join(
         [
             f"IBM Maximo Application Suite Admin CLI v{packageVersion}",
-            "Create the minimal RBAC resources used to run a MAS command (install, upgrade, uninstall) without cluster-admin permissions.",
+            "Create the minimal RBAC resources used to run a MAS command (install, upgrade, uninstall, must-gather) without cluster-admin permissions.",
         ]
     ),
     epilog="Refer to the online documentation for more details: https://ibm-mas.github.io/cli/examples/minimal-rbac/",
@@ -34,15 +34,29 @@ targetArgGroup.add_argument(
     "--aiservice-instance-id",
     dest="aiservice_instance_id",
     required=False,
-    help="Also prepare RBAC for installing AI Service with this instance ID (use the same value as 'mas install --aiservice-instance-id')",
+    help="Also prepare RBAC for AI Service with this instance ID: for installing it (use the same value as 'mas install --aiservice-instance-id') or for collecting it with must-gather",
 )
 targetArgGroup.add_argument(
     "--action",
     dest="action",
     required=False,
-    choices=["install", "upgrade", "uninstall"],
+    choices=["install", "upgrade", "uninstall", "must-gather"],
     default="install",
     help="The MAS command to create the RBAC resources for (default: install)",
+)
+targetArgGroup.add_argument(
+    "--include-dependencies",
+    dest="include_dependencies",
+    required=False,
+    action="store_true",
+    default=False,
+    help="Must-gather only: also grant read access to the default namespaces of the dependencies (SLS, Db2, MongoDB, Kafka, Grafana, cert-manager, CP4D, RHOAI and mas-pipelines). They are shared by every MAS instance of the cluster",
+)
+targetArgGroup.add_argument(
+    "--extra-namespaces",
+    dest="extra_namespaces",
+    required=False,
+    help="Must-gather only: comma-separated list of other namespaces to grant read access to, for example dependencies installed in a non-default namespace or the tenant namespaces of AI Service",
 )
 otherArgGroup = setupRBACArgParser.add_argument_group("More", "Additional options for setup-rbac.")
 

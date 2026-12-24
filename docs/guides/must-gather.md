@@ -169,6 +169,30 @@ Summaries can be regenerated for an existing must-gather directory without conne
 mas-cli must-gather summarize --dir /mnt/home/must-gather/20230423-204411
 ```
 
+Running without cluster-admin
+-------------------------------------------------------------------------------
+By default `mas must-gather` needs an account that can read the whole cluster. If you do not have cluster-admin access, a cluster administrator can create a read-only account for a MAS instance with `mas setup-rbac`:
+
+```bash
+# As a cluster administrator
+mas setup-rbac --mas-instance-id inst1 --action must-gather
+```
+
+Then log in with the token of that account and run the must-gather for the same instance:
+
+```bash
+MUST_GATHER_TOKEN=$(oc -n mas-inst1-pipelines get secret mas-inst1-must-gather-token -o jsonpath="{.data.token}" | base64 -d)
+oc login --token $MUST_GATHER_TOKEN --server https://myocp.net
+
+mas must-gather -d /mnt/home/must-gather --mas-instance-ids inst1
+```
+
+- The account can only read the MAS instance it was created for, so always set `--mas-instance-ids`. Without it, the SLS of the instance is not found and is not collected.
+- The dependencies (SLS, Db2, MongoDB, Kafka, Grafana, cert-manager, Cloud Pak for Data, Red Hat OpenShift AI) and the AI Service are not included by default. Add `--include-dependencies`, `--aiservice-instance-id` and `--extra-namespaces` to `mas setup-rbac` to grant them, and use the same namespaces with `--extra-namespaces` when you run `mas must-gather`.
+- A resource that the account is not allowed to read is skipped and a warning is written to `must-gather.log`. The must-gather still completes, but with less content.
+
+See [Minimal RBAC](../examples/minimal-rbac.md#must-gather) for what each option grants.
+
 Examples
 -------------------------------------------------------------------------------
 

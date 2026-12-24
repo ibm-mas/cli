@@ -1,0 +1,11 @@
+---
+# Only the pipelines namespace is created here. The core and application namespaces already exist because
+# must-gather operates on an existing MAS instance.
+#
+# NOTE: not every instance has every application installed, so the application namespaces
+# (mas-<id>-manage, mas-<id>-iot, ...) referenced by user/mas-x-app.yaml may not exist.
+# Whatever applies this bundle must skip namespaced resources whose namespace is missing instead of creating it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mas-{{ mas_instance_id }}-pipelines

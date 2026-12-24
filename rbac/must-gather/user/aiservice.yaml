@@ -1,0 +1,64 @@
+# Applied only by "mas setup-rbac --action must-gather --aiservice-instance-id <id>", which renders both mas_instance_id and aiservice_instance_id.
+# This file is NOT listed in rbac/must-gather/kustomization.yaml. It relies on the ClusterRoles created by user/dependency-roles.yaml.
+#
+# NOTE: the tenant namespaces of AI Service are named after the tenant ID, so they cannot be bound here. Pass them with --extra-namespaces.
+# Without that, only the InferenceServices of the tenants are readable, through the cluster-wide rule in user/clusterrole.yaml.
+---
+# aiservice-<id>: the ibm-aiservice operator and the AIServiceApp
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:aiservice
+  namespace: aiservice-{{ aiservice_instance_id }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:must-gather-user:dependency
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-must-gather-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+# Reconcile logs of the AI Service operators are copied out of the operator pods, which needs exec
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:aiservice-exec
+  namespace: aiservice-{{ aiservice_instance_id }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:must-gather-user:dependency-exec
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-must-gather-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+# aiservice-<id>-pipelines: the Tekton pipelines of AI Service
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:aiservice-pipelines
+  namespace: aiservice-{{ aiservice_instance_id }}-pipelines
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:must-gather-user:dependency-tekton
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-must-gather-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:aiservice-pipelines-dependency
+  namespace: aiservice-{{ aiservice_instance_id }}-pipelines
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:must-gather-user:dependency
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-must-gather-user
+    namespace: mas-{{ mas_instance_id }}-pipelines
