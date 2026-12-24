@@ -34,6 +34,9 @@ Secrets deletion:
   --delete-secrets true is only valid when auto_delete is true for the tenant (in its ibm-aiservice-tenant.yaml), otherwise
   the secrets would be deleted while the application still exists in ArgoCD and would no longer render. If auto_delete is
   false, nothing is deleted and the command fails.
+  Argo CD does not delete the tenant application by itself. After the tenant directory is removed from git, this command
+  prints the application names to delete manually in the Argo CD UI (Background cascade), then waits for the pods to go.
+  Re-run: if the tenant directory is already gone from git, the auto_delete check is skipped and only Instana decides.
 
 Automatic GitHub Push (Optional):
   -P, --github-push ${COLOR_YELLOW}GITHUB_PUSH${TEXT_RESET}                                                  Enable automatic push to GitHub
@@ -241,9 +244,20 @@ function gitops_deprovision_aiservice_tenant() {
 
     # Validation: secrets may only be deleted when ArgoCD prunes the tenant (auto_delete: true). Otherwise the secrets
     # would be removed while the application still exists in ArgoCD, which would then fail to render. Stop before deleting anything.
+    # RERUN: if the tenant directory is already gone from git (a previous run pushed the deletion but did not finish,
+    # e.g. the Instana wait timed out), auto_delete can no longer be read. Skip the check and rely on the Instana check.
+    TENANT_DIR_ABSENT=false
+    if [[ "$GITHUB_PUSH" == "true" && -d "${GITOPS_WORKING_DIR}/${GITHUB_REPO}" && ! -d "$GITOPS_CLUSTER_DIR" ]]; then
+      TENANT_DIR_ABSENT=true
+    fi
+
     if [[ "$DELETE_SECRETS" == "true" ]]; then
       TENANT_CONFIG_FILE=${GITOPS_CLUSTER_DIR}/ibm-aiservice-tenant.yaml
-      if [[ ! -f "$TENANT_CONFIG_FILE" ]] || ! grep -Eiq "^[[:space:]]+auto_delete:[[:space:]]*\"?true\"?[[:space:]]*$" "$TENANT_CONFIG_FILE"; then
+      if [[ "$TENANT_DIR_ABSENT" == "true" ]]; then
+        echo "WARNING: tenant directory ${GITOPS_CLUSTER_DIR} is already deleted from git (re-run)."
+        echo "WARNING: skipping the auto_delete check; secrets will only be purged if Instana reports no pods in the tenant namespace."
+        export INSTANA_REQUIRE_PODS_SEEN=false
+      elif [[ ! -f "$TENANT_CONFIG_FILE" ]] || ! grep -Eiq "^[[:space:]]+auto_delete:[[:space:]]*\"?true\"?[[:space:]]*$" "$TENANT_CONFIG_FILE"; then
         echo "ERROR: delete-secrets is true but auto_delete is not true for tenant ${TENANT_ID} (${TENANT_CONFIG_FILE})."
         echo "Set auto_delete: true for the tenant, or run with --delete-secrets false. Nothing was deleted."
         exit 1
@@ -264,7 +278,20 @@ function gitops_deprovision_aiservice_tenant() {
       echo
       echo_h2 "Commit and push changes to GitHub repo $GITHUB_ORG $GITHUB_REPO"
       save_to_target_git_repo $GITHUB_HOST $GITHUB_ORG $GITHUB_REPO $GIT_BRANCH "${GITOPS_WORKING_DIR}/${GITHUB_REPO}" "${GIT_COMMIT_MSG}"
+      # save_to_target_git_repo leaves the shell inside the clone, so leave it before the clone is removed
+      cd /tmp
       remove_git_repo_clone $GITOPS_WORKING_DIR/$GITHUB_REPO
+    fi
+
+    echo
+    echo_h2 "ACTION REQUIRED: delete the tenant application in Argo CD"
+    echo "The tenant directory has been removed from git, but Argo CD does not delete the application automatically."
+    echo "In the Argo CD UI of cluster ${CLUSTER_ID}, delete these applications in this order, using the Background cascade option:"
+    echo "  1. ai-tenant.${CLUSTER_ID}.${AISERVICE_INSTANCE_ID}.${TENANT_ID}"
+    echo "  2. aiservice-tenant.${CLUSTER_ID}.${AISERVICE_INSTANCE_ID}.${TENANT_ID}  (only if it is still there after step 1)"
+    if [[ "$DELETE_SECRETS" == "true" ]]; then
+      echo "This run now waits for Instana to report no pods in namespace aiservice-${AISERVICE_INSTANCE_ID}-${TENANT_ID}, then purges the secrets."
+      echo "If it times out, the secrets are kept. Delete the apps and re-run the same job."
     fi
 
     # Step 2: Delete Secrets only if explicitly enabled (e.g. called in post-cleanup step)

@@ -57,6 +57,9 @@ spec:
         value: $(params.tenant_id)
       - name: DELETE_SECRETS
         value: $(params.delete_secrets)
+      # Max time to wait for the tenant pods to be gone after the Argo CD app is deleted manually (polls every 20s)
+      - name: INSTANA_POLL_TIMEOUT_MINUTES
+        value: "60"
     envFrom:
       - configMapRef:
           name: environment-properties
