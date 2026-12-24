@@ -124,6 +124,19 @@ def detectOptionalUpdateManifests(dynClient: DynamicClient) -> list[OptionalUpda
     if grafanaNamespaces:
         found.append(OptionalUpdateManifest("grafana.yaml", f"Grafana Operator v4 ({', '.join(grafanaNamespaces)})", "grafana", grafanaNamespaces))
 
+    # AI Service: the aiservice-migration task moves each tenant out of the AI Service namespace (aiservice-<instance id>) into a
+    # namespace of its own, named after the AIServiceTenant CR.  Tenants that are already in their own namespace are not migrated.
+    aiServiceNamespaces = _instanceNamespaces(dynClient, "aiservice.ibm.com/v1", ["AIServiceApp"])
+    if aiServiceNamespaces:
+        found.append(OptionalUpdateManifest("aiservice.yaml", f"AI Service ({', '.join(aiServiceNamespaces)})", "aiservice-instance", aiServiceNamespaces))
+        tenants = sorted(
+            tenant["metadata"]["name"]
+            for tenant in _instances(dynClient, "aiservice.ibm.com/v1", "AIServiceTenant")
+            if tenant["metadata"]["namespace"] in aiServiceNamespaces
+        )
+        if tenants:
+            found.append(OptionalUpdateManifest("aiservice-tenant.yaml", f"AI Service tenants ({', '.join(tenants)})", "aiservice-tenant", tenants))
+
     # Cloud Pak for Data is only updated when there is a single instance, in ibm-cpd (the same rules as 'mas update')
     cpds = _instances(dynClient, "cpd.ibm.com/v1", "Ibmcpd")
     if len(cpds) == 1 and cpds[0]["metadata"]["namespace"] == "ibm-cpd":
@@ -153,10 +166,16 @@ def renderOptionalUpdateManifest(
     Returns:
         str: The manifest, or an empty string when nothing in it can be applied.
     """
-    if defaultNamespace and namespace and namespace != defaultNamespace:
-        content = re.sub(rf"(?m)^(\s*namespace:\s*){re.escape(defaultNamespace)}\s*$", rf"\g<1>{namespace}", content)
+    replace = bool(defaultNamespace and namespace and namespace != defaultNamespace)
+    if replace:
+        content = re.sub(rf"(?m)^(\s*namespace:\s*){re.escape(str(defaultNamespace))}\s*$", rf"\g<1>{namespace}", content)
 
     docs = [doc for doc in yaml.safe_load_all(content) if doc]
+    if replace:
+        # A Namespace written in the file for the default namespace is renamed too
+        for doc in docs:
+            if doc.get("kind") == "Namespace" and doc["metadata"]["name"] == defaultNamespace:
+                doc["metadata"]["name"] = namespace
     createdNamespaces = {doc["metadata"]["name"] for doc in docs if doc.get("kind") == "Namespace"}
 
     kept = []

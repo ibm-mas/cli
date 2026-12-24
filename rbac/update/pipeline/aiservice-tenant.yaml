@@ -1,0 +1,80 @@
+# It is deliberately not listed in kustomization.yaml.
+#   oc apply -f aiservice-tenant.yaml
+#
+# For the "aiservice-migration" task, in the namespace of an AI Service tenant (aiservice-<instance id>-<tenant id>).  The
+# default namespace is "aiservice-tenant", apply the file once for each tenant like this:
+#   sed -e 's/namespace: aiservice-tenant/namespace: aiservice-<instance id>-<tenant id>/' \
+#       -e 's/^  name: aiservice-tenant$/  name: aiservice-<instance id>-<tenant id>/' aiservice-tenant.yaml | oc apply -f -
+# The tenants to migrate are the AIServiceTenant CRs in the aiservice-<instance id> namespace, the name of the CR is the name of
+# the tenant namespace.  Tenants that already have their own namespace are not migrated and do not need this file.
+---
+# The migration installs the ibm-aiservice-tenant operator into this namespace, creating it if it is missing (apply_subscription).
+# A RoleBinding can only be created in a namespace that exists, so it is created here.  Nothing in the aiservice_migration
+# role depends on whether the namespace exists before it runs.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: aiservice-tenant
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:aiservice-tenant
+  namespace: aiservice-tenant
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:aiservice-tenant
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:aiservice-tenant
+  namespace: aiservice-tenant
+rules:
+  # ibm-aiservice-tenant operator subscription
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # The entitlement, SLS and tenant API key secrets are copied here
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - create
+      - patch
+
+  # The AIServiceTenant CR is copied here, then the migration waits for it to be ready
+  - apiGroups:
+      - aiservice.ibm.com
+    resources:
+      - aiservicetenants
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+
+  # Wait for the aiservice-reconcile ConfigMap, which the tenant operator creates when it is running
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+      - list

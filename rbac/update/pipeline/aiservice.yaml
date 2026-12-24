@@ -1,0 +1,68 @@
+# It is deliberately not listed in kustomization.yaml.  A RoleBinding cannot be created in a namespace that does not exist.
+#   oc apply -f aiservice.yaml
+#
+# For the "aiservice-migration" task, in the AI Service namespace (aiservice-<instance id>).  The default namespace is
+# "aiservice-instance".  If yours is different, apply the file like this:
+#   sed 's/namespace: aiservice-instance/namespace: aiservice-<your-instance-id>/' aiservice.yaml | oc apply -f -
+# The task only needs these rules when it moves the tenants from 9.1 to the 9.2 tenant operator.  Checking whether a migration
+# is needed only reads Deployments, which the update ClusterRole already allows.  The tenant namespaces are in aiservice-tenant.yaml.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:update-pipeline:aiservice
+  namespace: aiservice-instance
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:update-pipeline:aiservice
+subjects:
+  - kind: ServiceAccount
+    name: mas-update-pipeline
+    namespace: mas-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:update-pipeline:aiservice
+  namespace: aiservice-instance
+rules:
+  # Each AIServiceTenant CR is copied to its tenant namespace, then removed from here (the finalizers are removed first)
+  - apiGroups:
+      - aiservice.ibm.com
+    resources:
+      - aiservicetenants
+    verbs:
+      - get
+      - list
+      - patch
+      - delete
+
+  # Entitlement, SLS and tenant API key secrets are read to copy them to the tenant namespace, the SLS and API key secrets
+  # (finalizers removed first) and provision-tenant----apikey-secret are then removed from here
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - patch
+      - delete
+
+  # <instance id>-entitymgr-tenant-reconcile is removed
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+    verbs:
+      - get
+      - delete
+
+  # The cluster scoped tenant operator (<instance id>-entitymgr-tenant) is removed
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+    verbs:
+      - get
+      - delete

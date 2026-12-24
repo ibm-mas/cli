@@ -20,7 +20,18 @@ from mas.cli.setup_rbac.app import SetupRBACApp
 from mas.cli.setup_rbac.optional_update_rbac import detectOptionalUpdateManifests, renderOptionalUpdateManifest
 
 _PIPELINE_DIR = path.join(path.dirname(__file__), "..", "..", "..", "rbac", "update", "pipeline")
-_OPTIONAL_MANIFESTS = ["ocs.yaml", "db2u.yaml", "ibm-common-services.yaml", "kafka.yaml", "mongodb.yaml", "grafana.yaml", "cp4d.yaml", "rhoai.yaml"]
+_OPTIONAL_MANIFESTS = [
+    "ocs.yaml",
+    "db2u.yaml",
+    "ibm-common-services.yaml",
+    "kafka.yaml",
+    "mongodb.yaml",
+    "grafana.yaml",
+    "aiservice.yaml",
+    "aiservice-tenant.yaml",
+    "cp4d.yaml",
+    "rhoai.yaml",
+]
 
 
 class _FakeCluster:
@@ -158,7 +169,14 @@ def test_optional_manifests_render_with_all_namespaces_present(manifest):
 
 @pytest.mark.parametrize(
     "manifest, defaultNamespace",
-    [("db2u.yaml", "db2u"), ("kafka.yaml", "strimzi"), ("mongodb.yaml", "mongoce"), ("grafana.yaml", "grafana")],
+    [
+        ("db2u.yaml", "db2u"),
+        ("kafka.yaml", "strimzi"),
+        ("mongodb.yaml", "mongoce"),
+        ("grafana.yaml", "grafana"),
+        ("aiservice.yaml", "aiservice-instance"),
+        ("aiservice-tenant.yaml", "aiservice-tenant"),
+    ],
 )
 def test_namespace_specific_manifests_move_to_another_namespace(manifest, defaultNamespace):
     with open(path.join(_PIPELINE_DIR, manifest)) as f:
@@ -176,6 +194,15 @@ def test_rhoai_and_grafana_create_only_the_namespaces_that_the_update_creates_an
             created[manifest] = {d["metadata"]["name"] for d in yaml.safe_load_all(f) if d and d["kind"] == "Namespace"}
     assert created["grafana.yaml"] == {"grafana5"}
     assert created["rhoai.yaml"] == {"redhat-ods-operator", "redhat-ods-applications"}
+
+
+def test_the_aiservice_tenant_namespace_is_renamed_with_its_role_binding():
+    with open(path.join(_PIPELINE_DIR, "aiservice-tenant.yaml")) as f:
+        content = f.read()
+    out = list(yaml.safe_load_all(renderOptionalUpdateManifest(content, lambda ns: False, "aiservice-tenant", "aiservice-a-t1")))
+    assert [d["metadata"]["name"] for d in out if d["kind"] == "Namespace"] == ["aiservice-a-t1"]
+    # The RoleBinding is kept even though no namespace exists, because the file creates the namespace
+    assert {d["metadata"]["namespace"] for d in out if d["kind"] in ("Role", "RoleBinding")} == {"aiservice-a-t1"}
 
 
 # --- detectOptionalUpdateManifests ------------------------------------------------------------------------------------------
@@ -217,6 +244,26 @@ def test_kafka_and_mongodb_are_detected():
     detected = _detected(cluster)
     assert detected["kafka.yaml"].namespaces == ["amq"]
     assert detected["mongodb.yaml"].namespaces == ["mongoce"]
+
+
+def test_aiservice_tenants_are_detected_only_in_the_aiservice_namespace():
+    apps = ("aiservice.ibm.com/v1", "AIServiceApp")
+    tenants = ("aiservice.ibm.com/v1", "AIServiceTenant")
+
+    def tenant(namespace, name):
+        return (namespace, {"metadata": {"namespace": namespace, "name": name}})
+
+    # 9.1 tenants live in the AI Service namespace, tenants that already have their own namespace are not migrated
+    cluster = _FakeCluster(
+        instances={apps: [("aiservice-a", {})], tenants: [tenant("aiservice-a", "aiservice-a-t1"), tenant("aiservice-a-t2", "aiservice-a-t2")]}
+    )
+    detected = _detected(cluster)
+    assert detected["aiservice.yaml"].namespaces == ["aiservice-a"]
+    assert detected["aiservice-tenant.yaml"].namespaces == ["aiservice-a-t1"]
+    assert detected["aiservice-tenant.yaml"].defaultNamespace == "aiservice-tenant"
+
+    withoutTenants = _detected(_FakeCluster(instances={apps: [("aiservice-a", {})]}))
+    assert list(withoutTenants) == ["aiservice.yaml"]
 
 
 def test_grafana_v5_is_not_reported_as_grafana_v4():
