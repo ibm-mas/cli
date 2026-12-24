@@ -42,6 +42,7 @@ def test_setup_rbac_update_does_not_require_instance_id():
 
     with (
         patch(f"{_PATCH_BASE}.prepareInstallRBAC") as mock_prepare_rbac,
+        patch(f"{_PATCH_BASE}.detectOptionalUpdateManifests", return_value=[]),
         patch(f"{_PATCH_BASE}.path.isfile", return_value=True),
         patch(f"{_PATCH_BASE}.Halo"),
     ):
