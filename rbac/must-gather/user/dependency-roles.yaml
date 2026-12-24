@@ -81,7 +81,7 @@ rules:
       - list
 
   # IBM CRDs of the dependencies: the Operand Deployment Lifecycle Manager resources, the truststores of SLS, and the Cloud Pak for Data,
-  # Db2 backup and log, OpenSearch, Redis and watsonx.data resources
+  # Db2 backup and log, OpenSearch, PostgreSQL, Redis, Software Hub and watsonx.data resources
   - apiGroups:
       - operator.ibm.com
       - truststore-mgr.ibm.com
@@ -94,8 +94,10 @@ rules:
       - db2ubnr.databases.ibm.com
       - db2ulog.databases.ibm.com
       - opensearch.cloudpackopen.ibm.com
+      - pg.ibm.com
       - redis.ibm.com
       - runtimes.ibm.com
+      - swh.ibm.com
       - wxd.ibm.com
     resources:
       - "*"
