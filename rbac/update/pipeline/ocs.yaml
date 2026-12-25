@@ -1,9 +1,11 @@
-# OPTIONAL: apply this file only when OpenShift Data Foundation / OCS is installed (the openshift-storage namespace exists).
+# OPTIONAL: apply this file only when OpenShift Data Foundation / OCS is installed (an odf-operator or ocs-operator Subscription in
+# openshift-storage; the namespace alone does not mean it is installed).
 # It is deliberately not listed in kustomization.yaml.  A Role can only be bound in a namespace that exists.
 # The read-only OperatorCondition lookup that the ocs task does on every update is in clusterrole.yaml, so clusters
 # without ODF work without this file.
 #   oc apply -f ocs.yaml
-# The openshift-local-storage Role is only needed if the Local Storage Operator is installed (OCS to ODF migration).
+# The openshift-local-storage Role is only needed for the OCS to ODF migration: ocs-operator installed without odf-operator, and the
+# local-storage-operator Subscription in openshift-local-storage.
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

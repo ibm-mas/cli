@@ -229,9 +229,31 @@ def test_a_db2_namespace_without_an_instance_is_not_detected():
     assert _detected(_FakeCluster(namespaces={"db2u"})) == {}
 
 
-def test_storage_is_detected_from_the_namespaces():
-    assert list(_detected(_FakeCluster(namespaces={"openshift-storage"}))) == ["ocs.yaml"]
-    assert list(_detected(_FakeCluster(namespaces={"openshift-local-storage"}))) == ["ocs.yaml"]
+_SUBSCRIPTIONS = ("operators.coreos.com/v1alpha1", "Subscription")
+
+
+def _subscription(namespace, package):
+    return (namespace, {"spec": {"name": package}})
+
+
+def test_storage_namespaces_without_the_operators_are_not_detected():
+    assert _detected(_FakeCluster(namespaces={"openshift-storage", "openshift-local-storage"})) == {}
+    unrelated = _FakeCluster(namespaces={"openshift-storage"}, instances={_SUBSCRIPTIONS: [_subscription("openshift-storage", "something-else")]})
+    assert _detected(unrelated) == {}
+
+
+def test_odf_is_detected_from_its_operator_and_does_not_need_local_storage():
+    cluster = _FakeCluster(
+        instances={_SUBSCRIPTIONS: [_subscription("openshift-storage", "odf-operator"), _subscription("openshift-local-storage", "local-storage-operator")]}
+    )
+    assert _detected(cluster)["ocs.yaml"].onlyNamespaces == ["openshift-storage"]
+
+
+def test_ocs_is_detected_with_local_storage_only_when_it_is_migrated_to_odf():
+    ocs = _subscription("openshift-storage", "ocs-operator")
+    lso = _subscription("openshift-local-storage", "local-storage-operator")
+    assert _detected(_FakeCluster(instances={_SUBSCRIPTIONS: [ocs, lso]}))["ocs.yaml"].onlyNamespaces == ["openshift-storage", "openshift-local-storage"]
+    assert _detected(_FakeCluster(instances={_SUBSCRIPTIONS: [ocs]}))["ocs.yaml"].onlyNamespaces == ["openshift-storage"]
 
 
 def test_kafka_and_mongodb_are_detected():
@@ -311,8 +333,12 @@ def _makeApp(cluster) -> SetupRBACApp:
 
 def test_apply_optional_update_rbac_applies_a_bundle_per_namespace_and_never_creates_namespaces():
     cluster = _FakeCluster(
-        namespaces={"db2u", "other", "openshift-storage"},
-        instances={("db2u.databases.ibm.com/v1", "Db2uCluster"): [("db2u", {}), ("other", {})]},
+        namespaces={"db2u", "other", "openshift-storage", "openshift-local-storage"},
+        instances={
+            ("db2u.databases.ibm.com/v1", "Db2uCluster"): [("db2u", {}), ("other", {})],
+            # ODF is installed, so the existing openshift-local-storage namespace is not part of the update
+            _SUBSCRIPTIONS: [_subscription("openshift-storage", "odf-operator"), _subscription("openshift-local-storage", "local-storage-operator")],
+        },
     )
     applied = []
 

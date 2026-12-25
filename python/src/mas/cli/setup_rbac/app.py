@@ -111,8 +111,12 @@ class SetupRBACApp(BaseApp):
             with open(manifestPath, "r") as f:
                 content = f.read()
 
+            # Documents in a namespace where the dependency is not installed are not applied, even when that namespace exists
+            def wanted(name: str, optional=optional) -> bool:
+                return exists(name) and (optional.onlyNamespaces is None or name in optional.onlyNamespaces)
+
             # A namespace-specific file is applied once per namespace where the dependency was found
-            rendered = [renderOptionalUpdateManifest(content, exists, optional.defaultNamespace, ns) for ns in (optional.namespaces or [None])]
+            rendered = [renderOptionalUpdateManifest(content, wanted, optional.defaultNamespace, ns) for ns in (optional.namespaces or [None])]
             for manifest in filter(None, rendered):
                 with tempfile.TemporaryDirectory() as tmpDir:
                     with open(path.join(tmpDir, optional.manifest), "w") as f:

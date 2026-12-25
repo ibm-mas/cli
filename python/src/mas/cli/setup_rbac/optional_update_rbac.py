@@ -41,12 +41,15 @@ class OptionalUpdateManifest:
         description: What was found on the cluster, shown to the user.
         defaultNamespace: The namespace written in the file, for a file that works in a namespace that can be changed.
         namespaces: Namespaces to apply the file to, replacing defaultNamespace.  The file is applied once per namespace.
+        onlyNamespaces: When set, only the documents in these namespaces (and cluster-scoped ones) are applied, for a file that
+            has documents for more than one dependency namespace and only some of them are installed.
     """
 
     manifest: str
     description: str
     defaultNamespace: Optional[str] = None
     namespaces: list[str] = field(default_factory=list)
+    onlyNamespaces: Optional[list[str]] = None
 
 
 def namespaceExists(dynClient: DynamicClient, name: str) -> bool:
@@ -76,6 +79,28 @@ def _instanceNamespaces(dynClient: DynamicClient, apiVersion: str, kinds: list[s
     return sorted(namespaces)
 
 
+def _subscriptionNamespaces(dynClient: DynamicClient, packageName: str) -> set[str]:
+    """The namespaces with a Subscription to the given operator package."""
+    subscriptions = _instances(dynClient, "operators.coreos.com/v1alpha1", "Subscription")
+    return {sub["metadata"]["namespace"] for sub in subscriptions if sub.get("spec", {}).get("name") == packageName}
+
+
+def _storageNamespaces(dynClient: DynamicClient) -> list[str]:
+    """The storage namespaces where the ocs role has something to update.
+
+    The ocs role looks for the ocs-operator and odf-operator in openshift-storage, a namespace that only exists is not enough.  The
+    Local Storage Operator is only touched when OCS is migrated to ODF (OCS installed, ODF not).
+    """
+    ocs = "openshift-storage" in _subscriptionNamespaces(dynClient, "ocs-operator")
+    odf = "openshift-storage" in _subscriptionNamespaces(dynClient, "odf-operator")
+    namespaces = []
+    if ocs or odf:
+        namespaces.append("openshift-storage")
+    if ocs and not odf and "openshift-local-storage" in _subscriptionNamespaces(dynClient, "local-storage-operator"):
+        namespaces.append("openshift-local-storage")
+    return namespaces
+
+
 def _rhoaiV2Installed(dynClient: DynamicClient) -> bool:
     """RHOAI v2 is replaced by v3 during the update (the same check as 'mas update')."""
     try:
@@ -97,10 +122,10 @@ def detectOptionalUpdateManifests(dynClient: DynamicClient) -> list[OptionalUpda
     """Find the optional update RBAC files that apply to the dependencies installed on the cluster."""
     found: list[OptionalUpdateManifest] = []
 
-    # OpenShift Data Foundation and the Local Storage Operator, the manifest only has what exists
-    storageNamespaces = [ns for ns in ("openshift-storage", "openshift-local-storage") if namespaceExists(dynClient, ns)]
+    # OpenShift Data Foundation / OCS and the Local Storage Operator, only when the operators are installed
+    storageNamespaces = _storageNamespaces(dynClient)
     if storageNamespaces:
-        found.append(OptionalUpdateManifest("ocs.yaml", f"OpenShift Data Foundation ({', '.join(storageNamespaces)})"))
+        found.append(OptionalUpdateManifest("ocs.yaml", f"OpenShift Data Foundation ({', '.join(storageNamespaces)})", onlyNamespaces=storageNamespaces))
 
     # IBM Db2
     db2Namespaces = _instanceNamespaces(dynClient, "db2u.databases.ibm.com/v1", ["Db2uCluster", "Db2uInstance"])
