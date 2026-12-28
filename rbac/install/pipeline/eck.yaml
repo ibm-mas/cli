@@ -61,6 +61,17 @@ rules:
       - patch
       - create
       - watch
+  # --eck-enable-filebeat: Filebeat is deployed as a Beat custom resource
+  - apiGroups:
+      - beat.k8s.elastic.co
+    resources:
+      - beats
+    verbs:
+      - get
+      - list
+      - patch
+      - create
+      - watch
   # DaemonSets for Filebeat
   - apiGroups:
       - apps

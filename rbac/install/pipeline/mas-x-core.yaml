@@ -98,3 +98,13 @@ rules:
       - get
       - list
 
+  # --use-service-mesh: suite_install applies the allow-all-egress NetworkPolicy in the core namespace
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - create
+      - patch
+
