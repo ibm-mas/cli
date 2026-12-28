@@ -130,4 +130,5 @@ rules:
     resources:
       - pods/exec
     verbs:
+      - get
       - create

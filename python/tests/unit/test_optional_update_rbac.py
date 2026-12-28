@@ -127,6 +127,47 @@ def test_render_replaces_only_the_default_namespace():
     assert "namespace: mas-pipelines" in out
 
 
+def test_render_replaces_the_default_namespace_in_resource_names_of_rules_on_namespaces_only():
+    content = """
+kind: ClusterRole
+metadata: {name: a}
+rules:
+  - apiGroups: [""]
+    resources: [namespaces]
+    resourceNames: [grafana, other]
+    verbs: [delete]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [clusterroles]
+    resourceNames: [grafana]
+    verbs: [delete]
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
+"""
+    rules = yaml.safe_load(renderOptionalUpdateManifest(content, lambda ns: True, "grafana", "grafana-v4"))["rules"]
+    assert rules[0]["resourceNames"] == ["grafana-v4", "other"]
+    # Only rules on namespaces are changed, a ClusterRole that happens to be called like the namespace is not
+    assert rules[1]["resourceNames"] == ["grafana"]
+    # Nothing is changed when the namespace found on the cluster is the one the file is written for
+    rules = yaml.safe_load(renderOptionalUpdateManifest(content, lambda ns: True, "grafana", "grafana"))["rules"]
+    assert rules[0]["resourceNames"] == ["grafana", "other"]
+
+
+def test_grafana_manifest_lets_the_pipeline_delete_only_the_v4_namespace_that_was_found():
+    with open(path.join(_PIPELINE_DIR, "grafana.yaml")) as f:
+        content = f.read()
+
+    def deletableNamespaces(out):
+        return [
+            rule["resourceNames"]
+            for doc in yaml.safe_load_all(out)
+            for rule in doc.get("rules", [])
+            if "namespaces" in rule.get("resources", []) and "delete" in rule["verbs"]
+        ]
+
+    assert deletableNamespaces(renderOptionalUpdateManifest(content, lambda ns: True, "grafana", "grafana")) == [["grafana"]]
+    assert deletableNamespaces(renderOptionalUpdateManifest(content, lambda ns: True, "grafana", "grafana-v4")) == [["grafana-v4"]]
+
+
 def test_render_drops_documents_in_namespaces_that_do_not_exist():
     docs = _render(_SAMPLE, existing={"db2u"})
     assert ("RoleBinding", "a", "db2u") in docs

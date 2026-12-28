@@ -23,7 +23,7 @@ This module finds the dependencies installed on the cluster and renders the mani
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import yaml
 from kubernetes.dynamic import DynamicClient
@@ -184,7 +184,8 @@ def renderOptionalUpdateManifest(
 ) -> str:
     """Render a manifest for one namespace.
 
-    The namespace the file is written for is replaced with the one found on the cluster.  Documents in a namespace that does not
+    The namespace the file is written for is replaced with the one found on the cluster, in the namespace of each document and in
+    the resourceNames of the rules on namespaces.  Documents in a namespace that does not
     exist are removed, because they cannot be created: for example the Local Storage Operator part of ocs.yaml when only
     OpenShift Data Foundation is installed.  A Namespace in the file counts as existing, those are created on purpose.
 
@@ -201,7 +202,11 @@ def renderOptionalUpdateManifest(
         for doc in docs:
             if doc.get("kind") == "Namespace" and doc["metadata"]["name"] == defaultNamespace:
                 doc["metadata"]["name"] = namespace
-    createdNamespaces = {doc["metadata"]["name"] for doc in docs if doc.get("kind") == "Namespace"}
+            # A rule on namespaces (for example to delete one) names the default namespace in resourceNames
+            for rule in doc.get("rules", []):
+                if "namespaces" in rule.get("resources", []) and "resourceNames" in rule:
+                    rule["resourceNames"] = [namespace if name == defaultNamespace else name for name in rule["resourceNames"]]
+    createdNamespaces: set[Any] = {doc["metadata"]["name"] for doc in docs if doc.get("kind") == "Namespace"}
 
     kept = []
     for doc in docs:

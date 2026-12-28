@@ -171,6 +171,30 @@ rules:
       - grafanadatasources.integreatly.org
       - grafanafolders.integreatly.org
       - grafananotificationchannels.integreatly.org
+
+  # Removing Grafana v4 deletes its grafana-operator ClusterRole and ClusterRoleBinding
+  # See: ibm/mas_devops/roles/grafana/templates/grafana/v4/grafana-rbac.yml.j2
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+      - clusterrolebindings
+    resourceNames:
+      - grafana-operator
+    verbs:
+      - delete
+
+  # Removing Grafana v4 deletes its namespace
+  # Why ClusterRole: deleting a namespace is a cluster-scoped permission, a Role in the namespace cannot grant it
+  # The name is replaced with the namespace of the v4 operator found on the cluster
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    resourceNames:
+      - grafana
+    verbs:
+      - delete
 ---
 # The migration installs Grafana v5 into this namespace, creating it if it is missing (apply_subscription), 
 # A RoleBinding can only be created in a namespace that exists, so it is created here.  
