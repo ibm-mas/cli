@@ -996,13 +996,8 @@ function git_push_branch_with_retry() {
 
 
 # One attempt at pushing a branch to the mirror repo, run by git_retry_run from mirror_push_to_secondary_remote.
-# Fetches the mirror branch and compares it with the primary branch:
-#   - mirror branch missing                      -> push
-#   - mirror is behind primary                   -> push (fast-forward)
-#   - mirror is ahead of primary                 -> nothing to push, the mirror is never moved back
-#   - mirror and primary have diverged           -> force push, leased on the fetched mirror tip
-# The mirror is never rebased: git skips commits it finds already applied by diff, which can drop a file that was
-# deleted and re-added. A stale lease is rejected as non-fast-forward and retried from the fetch.
+# The mirror is a copy of the primary, so the branch is force pushed. It is never fetched or rebased: git skips commits it
+# finds already applied by diff, which can drop a file that was deleted and re-added. Mirror-only commits are overwritten.
 # usage: mirror_push_attempt LOCAL_REPO_DIR BRANCH MIRROR_URL USE_APP HOST ORG REPO PAT_AUTH_URL
 function mirror_push_attempt() {
   local REPO_DIR="$1"
@@ -1026,59 +1021,10 @@ function mirror_push_attempt() {
   else
     echo "$(logts) mirror: pushing with GHC_GITHUB_PAT (GHC_GITHUB_APP_ID/GHC_GITHUB_APP_PRIVATE_KEY not set) to ${URL}"
   fi
-  local REFSPEC="refs/heads/${BRANCH}:refs/heads/${BRANCH}"
-  local MIRROR_SHA RC
-
   echo ""
-  echo "$(logts) git ls-remote --exit-code --heads ${URL} ${BRANCH}"
+  echo "$(logts) git push --force ${URL} ${BRANCH}"
   echo "-------------------------------------------------"
-  git_retry_exec git_noprompt -C "${REPO_DIR}" ls-remote --exit-code --heads "${AUTH_URL}" "refs/heads/${BRANCH}" > /dev/null
-  RC=$?
-  if [[ ${RC} -eq 2 ]]; then
-    echo "$(logts) mirror: branch ${BRANCH} does not exist on ${URL} yet"
-    echo "$(logts) git push ${URL} ${BRANCH}"
-    echo "-------------------------------------------------"
-    git_retry_exec git_noprompt -C "${REPO_DIR}" push "${AUTH_URL}" "${REFSPEC}"
-    return $?
-  elif [[ ${RC} -ne 0 ]]; then
-    return ${RC}
-  fi
-
-  echo ""
-  echo "$(logts) git fetch ${URL} ${BRANCH}"
-  echo "-------------------------------------------------"
-  git_retry_exec git_noprompt -C "${REPO_DIR}" fetch --no-tags "${AUTH_URL}" "refs/heads/${BRANCH}" || return $?
-  MIRROR_SHA=$(git -C "${REPO_DIR}" rev-parse --verify "FETCH_HEAD^{commit}") || return 1
-
-  git -C "${REPO_DIR}" merge-base --is-ancestor "${MIRROR_SHA}" "refs/heads/${BRANCH}"
-  RC=$?
-  if [[ ${RC} -eq 0 ]]; then
-    echo ""
-    echo "$(logts) git push ${URL} ${BRANCH}"
-    echo "-------------------------------------------------"
-    git_retry_exec git_noprompt -C "${REPO_DIR}" push "${AUTH_URL}" "${REFSPEC}"
-    return $?
-  elif [[ ${RC} -ne 1 ]]; then
-    echo "$(logts) mirror: can not compare ${BRANCH} on primary and mirror (rc: ${RC})"
-    return ${RC}
-  fi
-
-  git -C "${REPO_DIR}" merge-base --is-ancestor "refs/heads/${BRANCH}" "${MIRROR_SHA}"
-  RC=$?
-  if [[ ${RC} -eq 0 ]]; then
-    echo ""
-    echo "$(logts) mirror: ${BRANCH} is ahead of primary on ${URL} (${MIRROR_SHA}), nothing to push"
-    return 0
-  elif [[ ${RC} -ne 1 ]]; then
-    echo "$(logts) mirror: can not compare ${BRANCH} on primary and mirror (rc: ${RC})"
-    return ${RC}
-  fi
-
-  echo ""
-  echo "$(logts) mirror: ${BRANCH} has diverged from primary on ${URL} (${MIRROR_SHA}), replacing it with primary"
-  echo "$(logts) git push --force-with-lease=refs/heads/${BRANCH}:${MIRROR_SHA} ${URL} ${BRANCH}"
-  echo "-------------------------------------------------"
-  git_retry_exec git_noprompt -C "${REPO_DIR}" push "--force-with-lease=refs/heads/${BRANCH}:${MIRROR_SHA}" "${AUTH_URL}" "${REFSPEC}"
+  git_retry_exec git_noprompt -C "${REPO_DIR}" push --force "${AUTH_URL}" "refs/heads/${BRANCH}:refs/heads/${BRANCH}"
 }
 
 # Mirrors a branch that was just pushed to the primary GitOps repo to a second GitHub instance repo.
@@ -1136,7 +1082,7 @@ function mirror_push_to_secondary_remote() {
     mirror_push_attempt "${MIRROR_REPO_DIR}" "${MIRROR_BRANCH}" "${MIRROR_URL}" "${MIRROR_USE_APP}" "${MIRROR_HOST}" "${MIRROR_ORG}" "${MIRROR_REPO}" "${MIRROR_AUTH_URL}"
   mirror_rc=$?
   if [[ ${mirror_rc} -eq 0 ]]; then
-    echo "$(logts) mirror: ${MIRROR_BRANCH} is in sync with ${MIRROR_URL}"
+    echo "$(logts) mirror: pushed ${MIRROR_BRANCH} to ${MIRROR_URL}"
   fi
 
   if [[ ${mirror_rc} -ne 0 ]]; then
