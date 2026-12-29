@@ -22,11 +22,21 @@ download_branch_build() {
     return 1
 }
 
-# If the local file is present, defer to this
+# If a pre-populated ansible_collections directory is present (offline build, Galaxy unavailable), copy it
+# and skip Galaxy entirely. A local ibm-mas_devops.tar.gz, if also present, is overlaid without dependency resolution.
+# Otherwise, if the local file is present, defer to this
 # Otherwise, check for a matching branch name in Artifactory
 # Otherwise, check for the master branch in Artifactory
 # Otherwise, install the most recent version from Galaxy
-if [[ -e /tmp/install/ibm-mas_devops.tar.gz ]]; then
+if [[ -d /tmp/install/ansible_collections ]]; then
+    echo "Installing ansible collections from local ansible_collections directory (offline)"
+    mkdir -p "$ANSIBLE_COLLECTIONS_PATH"
+    cp -r /tmp/install/ansible_collections/. "$ANSIBLE_COLLECTIONS_PATH/"
+    if [[ -e /tmp/install/ibm-mas_devops.tar.gz ]]; then
+        echo "Overlaying local build of ansible-devops from archive (no dependency resolution)"
+        ansible-galaxy collection install /tmp/install/ibm-mas_devops.tar.gz -p "$ANSIBLE_COLLECTIONS_PATH" --no-deps --force
+    fi
+elif [[ -e /tmp/install/ibm-mas_devops.tar.gz ]]; then
     echo "Installing local build of ansible-devops from archive"
     ansible-galaxy collection install /tmp/install/ibm-mas_devops.tar.gz -p $ANSIBLE_COLLECTIONS_PATH
 elif [[ "$GITHUB_REF_TYPE" == "branch" ]]; then
