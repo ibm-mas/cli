@@ -30,7 +30,8 @@ download_branch_build() {
 # Otherwise, install the most recent version from Galaxy
 if [[ -d /tmp/install/ansible_collections ]]; then
     echo "Installing ansible collections from local ansible_collections directory (offline)"
-    mkdir -p "$ANSIBLE_COLLECTIONS_PATH"
+    # ansible-galaxy normally creates ~/.ansible, which permissions-updates.sh expects to exist
+    mkdir -p "$ANSIBLE_COLLECTIONS_PATH" "$HOME/.ansible"
     cp -r /tmp/install/ansible_collections/. "$ANSIBLE_COLLECTIONS_PATH/"
     if [[ -e /tmp/install/ibm-mas_devops.tar.gz ]]; then
         echo "Overlaying local build of ansible-devops from archive (no dependency resolution)"
