@@ -232,6 +232,10 @@ jobs:
         run: |
           cp -r $GITHUB_WORKSPACE/rbac $GITHUB_WORKSPACE/image/cli/rbac
 
+      # Ansible Galaxy is unavailable, so take the collections from a published image instead
+      - name: Fetch ansible collections from published CLI image (offline)
+        run: $GITHUB_WORKSPACE/build/bin/fetch-offline-ansible-collections.sh
+
       # 4. CLI Container Images
       # -------------------------------------------------------------------------------------------
       - name: Fetch Artifactory token from IBM Cloud Secrets Manager
@@ -302,6 +306,10 @@ jobs:
       - name: Copy RBAC directory to build context
         run: |
           cp -r $GITHUB_WORKSPACE/rbac $GITHUB_WORKSPACE/image/cli/rbac
+
+      # Ansible Galaxy is unavailable, so take the collections from a published image instead
+      - name: Fetch ansible collections from published CLI image (offline)
+        run: $GITHUB_WORKSPACE/build/bin/fetch-offline-ansible-collections.sh
 
       # 4. CLI Container Images
       # -------------------------------------------------------------------------------------------
@@ -374,6 +382,10 @@ jobs:
         run: |
           cp -r $GITHUB_WORKSPACE/rbac $GITHUB_WORKSPACE/image/cli/rbac
 
+      # Ansible Galaxy is unavailable, so take the collections from a published image instead
+      - name: Fetch ansible collections from published CLI image (offline)
+        run: $GITHUB_WORKSPACE/build/bin/fetch-offline-ansible-collections.sh
+
       # 4. CLI Container Images
       # -------------------------------------------------------------------------------------------
       - name: Fetch Artifactory token from IBM Cloud Secrets Manager
@@ -444,6 +456,10 @@ jobs:
       - name: Copy RBAC directory to build context
         run: |
           cp -r $GITHUB_WORKSPACE/rbac $GITHUB_WORKSPACE/image/cli/rbac
+
+      # Ansible Galaxy is unavailable, so take the collections from a published image instead
+      - name: Fetch ansible collections from published CLI image (offline)
+        run: $GITHUB_WORKSPACE/build/bin/fetch-offline-ansible-collections.sh
 
       # 4. CLI Container Images
       # -------------------------------------------------------------------------------------------
