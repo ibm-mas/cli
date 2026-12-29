@@ -16,7 +16,7 @@ download_branch_build() {
     curl -s -H "Authorization:Bearer $ARTIFACTORY_TOKEN" "$target_url" -o "$dest_file"
     if tar -tzf "$dest_file" > /dev/null 2>&1; then
         echo "Installing ${branch_name} branch build of ansible-devops from Artifactory"
-        ansible-galaxy collection install "$dest_file" -p "$ANSIBLE_COLLECTIONS_PATH"
+        ansible-galaxy collection install "$dest_file" -p "$ANSIBLE_COLLECTIONS_PATH"  --no-deps
         return 0
     fi
     return 1
@@ -34,10 +34,10 @@ elif [[ "$GITHUB_REF_TYPE" == "branch" ]]; then
         echo "Branch archive not found, attempting to install master branch build of ansible-devops from Artifactory"
         if ! download_branch_build "master"; then
             echo "Installing release build of ansible-devops from Galaxy (branch build fallback)"
-            ansible-galaxy collection install ibm.mas_devops
+            ansible-galaxy collection install ibm.mas_devops  --no-deps
         fi
     fi
 else
     echo "Installing release build of ansible-devops from Galaxy (tag build)"
-    ansible-galaxy collection install ibm.mas_devops
+    ansible-galaxy collection install ibm.mas_devops  --no-deps
 fi
