@@ -3272,6 +3272,7 @@ class InstallApp(
                     ibm_entitlement_key=self.getParam("ibm_entitlement_key"),
                     artifactory_token=self.getParam("artifactory_token"),
                     artifactory_username=self.getParam("artifactory_username"),
+                    ibmcloud_apikey=self.getParam("ibmcloud_apikey"),
                 )
 
                 self.setupApprovals(pipelinesNamespace)

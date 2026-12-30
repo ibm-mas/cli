@@ -28,6 +28,37 @@
       name: mas-devops-slack
       key: SLACK_CHANNEL
       optional: true
+# Used to look up the rotating Slack token in IBM Cloud Secrets Manager when SLACK_TOKEN is not set
+- name: SLACK_APP_NAME
+  valueFrom:
+    secretKeyRef:
+      name: mas-devops-slack
+      key: SLACK_APP_NAME
+      optional: true
+- name: IBM_SECRETS_MANAGER_INSTANCE_ID
+  valueFrom:
+    secretKeyRef:
+      name: mas-devops-slack
+      key: IBM_SECRETS_MANAGER_INSTANCE_ID
+      optional: true
+- name: IBM_SECRETS_MANAGER_REGION
+  valueFrom:
+    secretKeyRef:
+      name: mas-devops-slack
+      key: IBM_SECRETS_MANAGER_REGION
+      optional: true
+- name: IBM_SECRETS_MANAGER_SECRET_GROUP
+  valueFrom:
+    secretKeyRef:
+      name: mas-devops-slack
+      key: IBM_SECRETS_MANAGER_SECRET_GROUP
+      optional: true
+- name: IBMCLOUD_APIKEY
+  valueFrom:
+    secretKeyRef:
+      name: mas-devops-slack
+      key: IBMCLOUD_APIKEY
+      optional: true
 - name: IBM_ENTITLEMENT_KEY
   valueFrom:
     secretKeyRef:
