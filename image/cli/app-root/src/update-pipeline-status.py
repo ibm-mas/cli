@@ -23,6 +23,14 @@ from datetime import datetime, UTC
 from pymongo import MongoClient
 
 
+def slack_enabled():
+    """
+    Slack is enabled when a channel is set along with either a static SLACK_TOKEN or the
+    IBM Cloud Secrets Manager instance holding the rotating Slack token.
+    """
+    return bool(os.getenv("SLACK_CHANNEL")) and bool(os.getenv("SLACK_TOKEN") or os.getenv("IBM_SECRETS_MANAGER_INSTANCE_ID"))
+
+
 def send_slack_notification(action, pipeline_name, instance_id, rc=0):
     """
     Send Slack notification for pipeline start or completion using CLI command.
@@ -33,10 +41,7 @@ def send_slack_notification(action, pipeline_name, instance_id, rc=0):
         instance_id: MAS instance ID
         rc: Return code (0 for success, non-zero for failure)
     """
-    slack_token = os.getenv("SLACK_TOKEN", "")
-    slack_channel = os.getenv("SLACK_CHANNEL", "")
-
-    if not slack_token or not slack_channel:
+    if not slack_enabled():
         return
 
     try:
@@ -95,10 +100,7 @@ if __name__ == "__main__":
     # =========================================================================
     # Slack Notification Logic (runs independently)
     # =========================================================================
-    SLACK_TOKEN = os.getenv("SLACK_TOKEN", "")
-    SLACK_CHANNEL = os.getenv("SLACK_CHANNEL", "")
-
-    if SLACK_TOKEN and SLACK_CHANNEL:
+    if slack_enabled():
         print("\nSlack integration enabled")
 
         if "" in [instanceId, pipelineName, pipelineRunName, pipelineStatus]:
@@ -120,7 +122,7 @@ if __name__ == "__main__":
                 print("Sending pipeline completion (failure) notification to Slack...")
                 send_slack_notification("pipeline-complete", pipelineRunName, instanceId, rc=1)
     else:
-        print("\nSlack integration disabled (SLACK_TOKEN or SLACK_CHANNEL not set)")
+        print("\nSlack integration disabled (SLACK_CHANNEL not set, or neither SLACK_TOKEN nor IBM_SECRETS_MANAGER_INSTANCE_ID is set)")
 
     # =========================================================================
     # MongoDB Integration Logic (runs independently)
