@@ -12,10 +12,12 @@ resources:
   - user/serviceaccount.yaml
   # Install Pipeline RBAC
   - pipeline/cert-manager-operator.yaml
+  - pipeline/cert-manager.yaml
   - pipeline/clusterrole.yaml
+  - pipeline/clusterrole-dns-scc.yaml
   - pipeline/clusterrole-dro.yaml
   - pipeline/clusterrole-grafana5.yaml
-  - pipeline/clusterrole-mas-x-core.yaml
+  - pipeline/clusterrole-ibm-cpd.yaml
   - pipeline/clusterrole-mongoce.yaml
   - pipeline/db2u.yaml
   - pipeline/eck.yaml
@@ -23,6 +25,7 @@ resources:
   - pipeline/ibm-cpd.yaml
   - pipeline/ibm-sls.yaml
   - pipeline/kube-system.yaml
+  - pipeline/kafka.yaml
   - pipeline/mas-x-app.yaml
   - pipeline/mas-x-core.yaml
   - pipeline/mas-x-pipelines.yaml
@@ -34,7 +37,7 @@ resources:
   - pipeline/openshift-monitoring.yaml
   - pipeline/openshift-nfd.yaml
   - pipeline/openshift-operators.yaml
-  - pipeline/openshift-user-workload-monitoring.yaml
+  - pipeline/openshift-storage.yaml
   - pipeline/redhat-marketplace.yaml
   - pipeline/scc.yaml
   - pipeline/serviceaccount.yaml

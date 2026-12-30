@@ -12,6 +12,9 @@ ibm_aiservice_tenant:
 {% if AISERVICE_ENABLE_DEPROVISIONING is defined and AISERVICE_ENABLE_DEPROVISIONING != '' %}
   enable_deprovisioning: {{ AISERVICE_ENABLE_DEPROVISIONING }}
 {% endif %}
+{% if AUTO_DELETE is defined and AUTO_DELETE != '' %}
+  auto_delete: {{ AUTO_DELETE }}
+{% endif %}
 
   mas_icr_cp: "{{ MAS_ICR_CP }}"
   mas_icr_cpopen: "{{ MAS_ICR_CPOPEN }}"
@@ -44,8 +47,10 @@ ibm_aiservice_tenant:
 
   # watsonx
   aiservice_watsonxai_url: "{{ AISERVICE_WATSONXAI_URL }}"
+{% if AISERVICE_WATSONXAI_PROJECT_ID is defined and AISERVICE_WATSONXAI_PROJECT_ID != '' %}
   aiservice_watsonxai_project_id: "<path:{{ SECRETS_PATH }}:{{ AISERVICE_WATSONXAI_PROJECT_ID }}>"
-  aiservice_watsonxai_apikey: "<path:{{ SECRETS_PATH }}:{{ SECRET_KEY_WATSONXAI_APIKEY }}>"
+{% endif %}
+  aiservice_watsonxai_apikey: "{{ LLM_PROVIDER_API_KEY_SECRET_PATH }}" # pragma: allowlist secret
   aiservice_watsonxai_on_prem: "{{ AISERVICE_WATSONXAI_ON_PREM }}"
 {% if SECRET_KEY_WATSONXAI_CA_CRT is defined and SECRET_KEY_WATSONXAI_CA_CRT != '' %}
   aiservice_watsonxai_ca_crt: "<path:{{ SECRETS_PATH }}:{{ SECRET_KEY_WATSONXAI_CA_CRT }}>"
@@ -54,6 +59,12 @@ ibm_aiservice_tenant:
   aiservice_watsonxai_username: "{{ AISERVICE_WATSONX_USERNAME }}"
   aiservice_watsonxai_version: "{{ AISERVICE_WATSONX_VERSION }}"
   aiservice_watsonxai_verify: "{{ AISERVICE_WATSONXAI_VERIFY }}"
+
+  # Generic LLM provider
+  llm:
+    model_id: "{{ LLM_MODEL_ID }}"
+    api_format: "{{ LLM_API_FORMAT }}"
+    provider: "{{ LLM_PROVIDER }}"
 
   tenant_entitlement_type: "{{ TENANT_ENTITLEMENT_TYPE }}"
   tenant_entitlement_start_date: "{{ TENANT_ENTITLEMENT_START_DATE }}"

@@ -26,6 +26,7 @@ from halo import Halo
 from ...cli import BaseApp
 from ...gencfg import ConfigGeneratorMixin
 from .argBuilder import aiServiceInstallArgBuilderMixin
+from ...common.commandBuilder import offerCommandScript
 from .argParser import aiServiceinstallArgParser
 from .summarizer import aiServiceInstallSummarizerMixin
 from .params import requiredParams, optionalParams
@@ -203,27 +204,7 @@ class AiServiceInstallApp(BaseApp, aiServiceInstallArgBuilderMixin, aiServiceIns
 
                 # Special handling for ibm_entitlement_key: validate it
                 if key == "ibm_entitlement_key":
-                    isValid = self.validateEntitlementKey(value)
-                    if not isValid:
-                        if self.noConfirm:
-                            # Non-interactive with --no-confirm: warn but continue
-                            self.printWarning("IBM entitlement key validation failed, but continuing due to --no-confirm flag")
-                        else:
-                            # Non-interactive without --no-confirm: offer options
-                            self.printWarning("IBM entitlement key validation failed")
-                            print()
-                            self.printDescription(
-                                [
-                                    "What would you like to do?",
-                                    "  1. Continue anyway (skip validation)",
-                                    "  2. Quit (exit the application)",
-                                ]
-                            )
-                            choice = self.promptForInt("Select an option", min=1, max=2)
-                            if choice == 2:
-                                logger.info("User chose to quit due to invalid entitlement key")
-                                exit(1)
-                            # If choice == 1, continue with the invalid key
+                    self.validateEntitlementKeyNonInteractive(value)
 
                 self.setParam(key, value)
 
@@ -561,10 +542,13 @@ class AiServiceInstallApp(BaseApp, aiServiceInstallArgBuilderMixin, aiServiceIns
         self.aiserviceConfig()
 
         # Show a summary of the installation configuration
+        nonInteractiveCommand = self.buildCommand()
         self.printH1("Non-Interactive Install Command")
         self.printDescription(
-            ["Save and re-use the following script to re-run this install without needing to answer the interactive prompts again", "", self.buildCommand()]
+            ["Save and re-use the following script to re-run this install without needing to answer the interactive prompts again", "", nonInteractiveCommand]
         )
+        if self.isInteractiveMode:
+            offerCommandScript(self, nonInteractiveCommand, f"mas-aiservice-install-{self.getParam('aiservice_instance_id')}.sh")
 
         self.displayInstallSummary()
 
@@ -635,6 +619,16 @@ class AiServiceInstallApp(BaseApp, aiServiceInstallArgBuilderMixin, aiServiceIns
                         text=f"Failed to submit PipelineRun for {self.getParam('aiservice_instance_id')} install, see log file for details",
                     )
                     print()
+
+            # Re-print the command so it is not lost in the scrollback above the
+            # pipeline launch output
+            self.printDescription(
+                [
+                    "For reference, the non-interactive command equivalent to this install:",
+                    "",
+                    nonInteractiveCommand,
+                ]
+            )
 
     @logMethodCall
     def setupApprovals(self, namespace: str) -> None:

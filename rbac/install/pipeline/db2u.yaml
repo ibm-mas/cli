@@ -19,7 +19,7 @@ metadata:
   name: mas:{{ mas_instance_id }}:install-pipeline:db2u
   namespace: db2u
 rules:
-  # DB2 installation requires namespace management
+  # The db2 role applies the kyverno label to the db2u namespace
   - apiGroups:
       - ""
     resources:
@@ -27,7 +27,7 @@ rules:
     verbs:
       - get
       - patch
-  
+
   # DB2 operator subscription
   - apiGroups:
       - operators.coreos.com
@@ -52,27 +52,37 @@ rules:
       - patch
       - delete
   
-  # DB2 requires service accounts
+  # DB2 requires service accounts and engine service
   - apiGroups:
       - ""
     resources:
       - serviceaccounts
+      - services
     verbs:
       - get
       - create
       - patch
   
-  # DB2 instance creation and management
+  # DB2 instance creation and management (db2ucluster.yml / db2uinstance.yml)
   - apiGroups:
       - db2u.databases.ibm.com
     resources:
       - db2uclusters
+      - db2uinstances
     verbs:
       - get
       - create
       - patch
       - list
       - watch
+
+  # db2uinstance.yml waits for the Db2uEngine
+  - apiGroups:
+      - db2u.databases.ibm.com
+    resources:
+      - db2uengines
+    verbs:
+      - get
   
   # DB2 requires configmaps
   - apiGroups:
@@ -121,13 +131,25 @@ rules:
       - watch
 
   
-  # DB2 requires routes for external access
+  # DB2 requires routes for external access and custom host configuration
   - apiGroups:
       - route.openshift.io
     resources:
       - routes
+      - routes/custom-host
     verbs:
       - get
       - create
       - patch
       - list
+      - delete
+
+  # --db2-timezone: "oc set env sts <db2u engine statefulset> TZ=<tz>" patches the Db2u statefulset
+  - apiGroups:
+      - apps
+    resources:
+      - statefulsets
+    verbs:
+      - get
+      - list
+      - patch

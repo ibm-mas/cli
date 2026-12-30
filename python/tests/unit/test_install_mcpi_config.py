@@ -82,3 +82,32 @@ def test_user_supplied_mcpi_config_takes_precedence(tmp_path):
     app.additionalConfigs()
 
     assert "# custom" in b64decode(app.additionalConfigsSecret["data"][MCPI_CONFIG_FILENAME]).decode()
+
+
+def test_yml_extension_config_files_accepted(tmp_path):
+    """Test that configuration files with the .yml extension are accepted.
+
+    GIVEN MCPI is disabled and the local config directory contains only .yml files
+    WHEN additionalConfigs() runs
+    THEN the .yml files are included in the additional configs secret
+    """
+    (tmp_path / "user.yml").write_text("kind: ConfigMap\n")
+    app = FakeApp(installMcpi=False, localConfigDir=str(tmp_path))
+    app.additionalConfigs()
+
+    assert set(app.additionalConfigsSecret["data"].keys()) == {"user.yml"}
+
+
+def test_yaml_and_yml_extension_config_files_accepted(tmp_path):
+    """Test that configuration files with both .yaml and .yml extensions are accepted.
+
+    GIVEN MCPI is disabled and the local config directory contains both .yaml and .yml files
+    WHEN additionalConfigs() runs
+    THEN all files are included in the additional configs secret
+    """
+    (tmp_path / "user.yaml").write_text("kind: ConfigMap\n")
+    (tmp_path / "user.yml").write_text("kind: ConfigMap\n")
+    app = FakeApp(installMcpi=False, localConfigDir=str(tmp_path))
+    app.additionalConfigs()
+
+    assert set(app.additionalConfigsSecret["data"].keys()) == {"user.yaml", "user.yml"}

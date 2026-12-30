@@ -1,0 +1,74 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-cpd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-cpd
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:ibm-cpd
+rules:
+  # Cloud Pak for Data (CP4D >= 5.4.0, Helm): the *-cluster-scoped charts are applied by the pipeline (kubernetes.core.k8s).
+  # They create CRDs, ClusterRoles, ClusterRoleBindings and admission webhooks.
+  - apiGroups:
+      - apiextensions.k8s.io
+    resources:
+      - customresourcedefinitions
+    verbs:
+      - create
+      - patch
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+      - clusterrolebindings
+    verbs:
+      - get
+      - create
+      - patch
+      - update
+
+  # The chart ClusterRoles grant more than the pipeline holds (nodes, webhooks, CRDs, secrets, ...), which needs escalate, and
+  # ClusterRoleBindings to them need bind. bind also covers authorize-user-cpd-admin.yml (all CPD versions), which runs
+  # `oc adm policy add-role-to-user admin` to create a RoleBinding to the admin ClusterRole in the CPD namespaces. Neither can be limited by name: the chart ClusterRole names change with the CPD
+  # version and with cpd_operators_namespace, and a create request carries no name.
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    verbs:
+      - escalate
+      - bind
+
+  # Admission webhook configurations created by the postgresql and ibm-pg-operator charts
+  - apiGroups:
+      - admissionregistration.k8s.io
+    resources:
+      - mutatingwebhookconfigurations
+      - validatingwebhookconfigurations
+    verbs:
+      - get
+      - create
+      - patch
+      - update
+
+  # IBMLicensing CR "instance" is cluster-scoped and created by the ibm-licensing-cluster-scoped chart
+  - apiGroups:
+      - operator.ibm.com
+    resources:
+      - ibmlicensings
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+      - update

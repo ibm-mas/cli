@@ -1,0 +1,94 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-manage-foundation
+  namespace: mas-{{ mas_instance_id }}-manage
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-manage-foundation
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-upgrade-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: mas:{{ mas_instance_id }}:upgrade-pipeline:mas-app-manage-foundation
+  namespace: mas-{{ mas_instance_id }}-manage
+rules:
+  # suite_app_install sets the istio-injection label and the kyverno label on the Manage namespace
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+      - patch
+
+  # suite_app_install installs the Manage operator (OperatorGroup and Subscription), applySubscription approves the InstallPlan.
+  # The Subscription is also read and patched by the pipeline tasks that wait for the operator.
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+      - operatorgroups
+      - subscriptions
+    verbs:
+      - get
+      - list
+      - create
+      - patch
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - operatorconditions
+    verbs:
+      - get
+      - list
+
+  # suite_app_install writes the ibm-entitlement secret, and both suite_app_install and suite_app_config create the pod templates
+  # and the encryption, JMS and custom archive secrets and configmaps that Manage consumes
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+      - create
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resources:
+      - configmaps
+      - serviceaccounts
+    verbs:
+      - get
+      - create
+      - patch
+
+  # suite_app_install creates the ManageApp, suite_app_config creates the ManageWorkspace and patches it in post-configuration,
+  # wait_for_app_ready polls both of them
+  - apiGroups:
+      - apps.mas.ibm.com
+    resources:
+      - manageapps
+      - manageworkspaces
+    verbs:
+      - get
+      - list
+      - watch
+      - create
+      - patch
+
+  # suite_app_config waits for the Manage server bundle pods (image stitching, attachments)
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list

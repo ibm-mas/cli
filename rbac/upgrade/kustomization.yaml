@@ -1,0 +1,23 @@
+resources:
+  # Namespaces
+  - namespaces.yaml
+  # Upgrade User
+  - user/clusterrole.yaml
+  - user/mas-x-app.yaml
+  - user/mas-x-core.yaml
+  - user/mas-x-pipelines.yaml
+  - user/openshift-console.yaml
+  - user/openshift-marketplace.yaml
+  - user/openshift-operators.yaml
+  - user/openshift-pipelines.yaml
+  - user/serviceaccount.yaml
+  # Upgrade Pipeline RBAC
+  - pipeline/clusterrole.yaml
+  - pipeline/mas-x-app.yaml
+  - pipeline/mas-x-core.yaml
+  - pipeline/mas-x-pipelines.yaml
+  - pipeline/openshift-config.yaml
+  - pipeline/openshift-ingress-operator.yaml
+  - pipeline/openshift-ingress.yaml
+  - pipeline/openshift-marketplace.yaml
+  - pipeline/serviceaccount.yaml

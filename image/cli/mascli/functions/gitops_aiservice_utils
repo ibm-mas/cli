@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+
+AVP_TYPE="aws"  # I haven't added support for IBM
+DELIMIITER="/"
+
+
+# Checks whether an AWS secret exists.
+# Returns 0 if it exists, 1 if AWS reports ResourceNotFoundException,
+# and 2 for any other failure (e.g. access denied)
+function sm_aws_secret_exists() {
+  local secret_id=${1}
+  local output
+  local rc=0
+  output=$(aws secretsmanager describe-secret --secret-id "${secret_id}" --output json 2>&1) || rc=$?
+  if [ ${rc} -eq 0 ]; then
+    return 0
+  elif [[ "${output}" == *ResourceNotFoundException* ]]; then
+    return 1
+  fi
+  echo "Error: unable to check secret ${secret_id}: ${output}"
+  return 2
+}
+
+
+# Selects a secret path for a tenant according to this rule:
+# If the secret exists at the tenant level then this is selected,
+# else if the secret exists at the instance level then this is selected,
+# else an error is thrown as at least one must exist.
+function sm_get_aiservice_tenant_secret_path() {
+  local -n output_var=${1}
+  local instance_level_path=${2}
+  local path_separator=${3}
+  local tenant_id=${4}
+  local secret_name=${5}
+
+  if [[ "$AVP_TYPE" == "aws" ]]; then
+    local target=${instance_level_path}${tenant_id}${path_separator}${secret_name}
+    echo "- Checking for tenant-level secret at path ${target}"
+    local rc=0
+    sm_aws_secret_exists "${target}" || rc=$?
+    if [ ${rc} -eq 0 ]; then
+      echo "Found tenant-level secret at path ${target}"
+      output_var=${target}
+    elif [ ${rc} -eq 1 ]; then
+      echo "Tenant-level secret does not exist"
+      target=${instance_level_path}${secret_name}
+      echo "- Checking for instance-level secret at path ${target}"
+      rc=0
+      sm_aws_secret_exists "${target}" || rc=$?
+      if [ ${rc} -eq 0 ]; then
+        echo "Found instance-level secret at path ${target}"
+        output_var=${target}
+      elif [ ${rc} -eq 1 ]; then
+        echo "Error: neither a tenant-level nor an instance-level secret exists"
+        exit 1
+      else
+        exit ${rc}
+      fi
+    else
+      exit ${rc}
+    fi
+  elif [[ "$AVP_TYPE" == "ibm" ]]; then
+    echo "IBM SecretsManager not yet supported"
+    exit 1
+  fi
+}

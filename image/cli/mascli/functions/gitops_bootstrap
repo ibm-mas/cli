@@ -1,6 +1,230 @@
 #!/usr/bin/env bash
 # Install and setup Openshift Gitops
 
+# Succeeds when $1 is an unencrypted PEM private key: BEGIN/END markers that match and a base64 body. The content is never printed.
+function gitops_bootstrap_is_pem_private_key() {
+  local pem="${1//$'\r'/}"
+  local bodyRe='^[A-Za-z0-9+/=[:space:]]+$'
+  local first last body
+
+  # Trim leading and trailing whitespace
+  pem="${pem#"${pem%%[![:space:]]*}"}"
+  pem="${pem%"${pem##*[![:space:]]}"}"
+  [[ "${pem}" == *$'\n'* ]] || return 1
+
+  first="${pem%%$'\n'*}"
+  last="${pem##*$'\n'}"
+  [[ "${first}" =~ ^-----BEGIN\ ((RSA\ |EC\ )?)PRIVATE\ KEY-----$ ]] || return 1
+  [[ "${last}" == "-----END ${BASH_REMATCH[1]}PRIVATE KEY-----" ]] || return 1
+
+  body="${pem#*$'\n'}"
+  body="${body%$'\n'*}"
+  [[ "${body}" =~ ${bodyRe} ]]
+}
+
+# Template used to render the ArgoCD repository Secret
+GITOPS_BOOTSTRAP_REPO_SECRET_TEMPLATE="secret-github.yaml.j2"
+# Name used for the repository Secret when no Secret exists for the repository URL
+GITOPS_BOOTSTRAP_REPO_SECRET_DEFAULT_NAME="ghe-pat-secret"
+# Keys in the repository Secret owned by this command; everything else on a reused Secret is preserved
+GITOPS_BOOTSTRAP_REPO_SECRET_MANAGED_KEYS='["type","project","url","username","password","githubAppID","githubAppInstallationID","githubAppPrivateKey","githubAppEnterpriseBaseUrl","proxy","insecure"]'  # pragma: allowlist secret
+
+# Print $1 in lowercase
+function gitops_bootstrap_lowercase() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+# Print the lowercase host (including any port, excluding credentials) of a scheme://host/... URL. Prints nothing for other URL forms
+function gitops_bootstrap_url_host() {
+  local urlRe='^[A-Za-z][A-Za-z0-9+.-]*://([^/]*)'
+  local authority
+  [[ "$1" =~ ${urlRe} ]] || return 0
+  authority="${BASH_REMATCH[1]##*@}"
+  gitops_bootstrap_lowercase "${authority}"
+}
+
+# Succeeds when host $1 is a GitHub host: github.com, *.github.com, github.* (e.g. github.ibm.com) or the GITHUB_ENTERPRISE_API_URL host
+function gitops_bootstrap_is_github_host() {
+  local hostOnly="${1%%:*}"
+  local enterpriseHost
+  if [[ "${hostOnly}" == "github.com" || "${hostOnly}" == *.github.com || "${hostOnly}" == github.* ]]; then
+    return 0
+  fi
+  if [[ -n "${GITHUB_ENTERPRISE_API_URL:-}" ]]; then
+    enterpriseHost="$(gitops_bootstrap_url_host "${GITHUB_ENTERPRISE_API_URL}")"
+    enterpriseHost="${enterpriseHost%%:*}"
+    [[ -n "${enterpriseHost}" && "${hostOnly}" == "${enterpriseHost}" ]] && return 0
+  fi
+  return 1
+}
+
+# Print the normalized form of repository URL $1 used to compare repository URLs.
+# Lowercases scheme and host, drops embedded credentials, trailing slashes and a .git suffix. The path is only lowercased for GitHub hosts.
+function gitops_bootstrap_normalize_repo_url() {
+  local url="${1//$'\r'/}"
+  local urlRe='^([A-Za-z][A-Za-z0-9+.-]*)://([^/]*)(/.*)?$'
+  local scheme host path
+
+  url="${url#"${url%%[![:space:]]*}"}"
+  url="${url%"${url##*[![:space:]]}"}"
+
+  if [[ "${url}" =~ ${urlRe} ]]; then
+    scheme="${BASH_REMATCH[1]}"
+    host="${BASH_REMATCH[2]##*@}"
+    path="${BASH_REMATCH[3]}"
+  else
+    # Not a scheme://host URL (e.g. scp-like SSH syntax), only trim the suffixes
+    while [[ "${url}" == */ ]]; do url="${url%/}"; done
+    url="${url%.git}"
+    echo "${url}"
+    return 0
+  fi
+
+  scheme="$(gitops_bootstrap_lowercase "${scheme}")"
+  host="$(gitops_bootstrap_lowercase "${host}")"
+  while [[ "${path}" == */ ]]; do path="${path%/}"; done
+  path="${path%.git}"
+  while [[ "${path}" == */ ]]; do path="${path%/}"; done
+  if gitops_bootstrap_is_github_host "${host}"; then
+    path="$(gitops_bootstrap_lowercase "${path}")"
+  fi
+  echo "${scheme}://${host}${path}"
+}
+
+# Print the first 8 hex characters of the SHA-256 of $1
+function gitops_bootstrap_short_hash() {
+  local digest
+  if command -v sha256sum &> /dev/null; then
+    digest="$(printf '%s' "$1" | sha256sum)"
+  else
+    digest="$(printf '%s' "$1" | shasum -a 256)"
+  fi
+  echo "${digest:0:8}"
+}
+
+# Print the names of the Secrets in the "oc get secret -o json" list file $2 that connect the normalized repository URL $1.
+# Only Secrets of type git (or without a type) are considered, so Helm and OCI repository Secrets are never reused.
+function gitops_bootstrap_find_repo_secrets() {
+  local target="$1"
+  local listFile="$2"
+  local candidates name url
+  candidates="$(jq -r '.items[] | select(((.data.type // "") | @base64d) as $t | $t == "" or $t == "git") | "\(.metadata.name)\t\((.data.url // "") | @base64d)"' "${listFile}")" || return 1
+  while IFS=$'\t' read -r name url; do
+    [[ -n "${name}" ]] || continue
+    if [[ "$(gitops_bootstrap_normalize_repo_url "${url}")" == "${target}" ]]; then
+      echo "${name}"
+    fi
+  done <<< "${candidates}"
+}
+
+# Render the repository Secret template with the Secret name $1 into file $2 (never printed)
+function gitops_bootstrap_render_repo_secret() {
+  REPO_SECRET_NAME="$1" jinjanate_commmon "${CLI_DIR}/templates/gitops/bootstrap/${GITOPS_BOOTSTRAP_REPO_SECRET_TEMPLATE}" > "$2" || return 1
+}
+
+# Implementation of gitops_bootstrap_ensure_repo_secret. $1 is a private scratch directory holding the Secret content
+function gitops_bootstrap_ensure_repo_secret_in() {
+  local tmpDir="$1"
+  local namespace="${ARGOCLUSTER_NAMESPACE}"
+  local target candidates line joined name existing hash
+  local -a matches=()
+
+  target="$(gitops_bootstrap_normalize_repo_url "${APP_REPO_URL}")"
+
+  if ! oc get secret -n "${namespace}" -l argocd.argoproj.io/secret-type=repository -o json > "${tmpDir}/list.json" 2> /dev/null \
+    || ! jq -e '.items | type == "array"' "${tmpDir}/list.json" &> /dev/null; then
+    echo "Unable to list the ArgoCD repository Secrets in namespace ${namespace}; no repository Secret was changed"
+    return 1
+  fi
+
+  if ! candidates="$(gitops_bootstrap_find_repo_secrets "${target}" "${tmpDir}/list.json")"; then
+    echo "Unable to read the ArgoCD repository Secrets in namespace ${namespace}; no repository Secret was changed"
+    return 1
+  fi
+  while IFS= read -r line; do
+    [[ -n "${line}" ]] && matches+=("${line}")
+  done <<< "${candidates}"
+
+  # More than one connection for the repository URL: never guess and never delete
+  if [[ ${#matches[@]} -gt 1 ]]; then
+    printf -v joined '%s, ' "${matches[@]}"
+    echo "Multiple ArgoCD repository Secrets in namespace ${namespace} match the configured repository URL: ${joined%, }"
+    echo "No Secret was changed or deleted. Remove or consolidate the duplicates manually, then run this command again"
+    return 1
+  fi
+
+  # Exactly one connection: reuse it under its existing name
+  if [[ ${#matches[@]} -eq 1 ]]; then
+    name="${matches[0]}"
+    echo "Reusing existing ArgoCD repository Secret ${name} in namespace ${namespace}"
+    if ! gitops_bootstrap_render_repo_secret "${name}" "${tmpDir}/rendered.yaml" \
+      || ! oc create -f "${tmpDir}/rendered.yaml" --dry-run=client -o json > "${tmpDir}/rendered.json" 2> /dev/null \
+      || ! oc get secret "${name}" -n "${namespace}" -o json > "${tmpDir}/live.json" 2> /dev/null; then
+      echo "Unable to prepare the update of ArgoCD repository Secret ${name}; no repository Secret was changed"
+      return 1
+    fi
+    # Drop every key owned by this command (data and stringData), add the rendered values, keep all other data and metadata.
+    # The last-applied-configuration annotation written by an earlier oc apply holds the previous credentials in clear text, so it is dropped
+    if ! jq --slurpfile new "${tmpDir}/rendered.json" --argjson managed "${GITOPS_BOOTSTRAP_REPO_SECRET_MANAGED_KEYS}" \
+      '.data = ((.data // {}) | with_entries(select(.key as $k | ($managed | index($k)) == null))) | .stringData = $new[0].stringData
+       | del(.metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"])
+       | if (.metadata.annotations // {}) == {} then del(.metadata.annotations) else . end' \
+      "${tmpDir}/live.json" > "${tmpDir}/updated.json" 2> /dev/null; then
+      echo "Unable to prepare the update of ArgoCD repository Secret ${name}; no repository Secret was changed"
+      return 1
+    fi
+    # replace is atomic and fails on a concurrent modification (resourceVersion), unlike apply it leaves no stale fields behind
+    if ! oc replace -f "${tmpDir}/updated.json" > /dev/null 2>&1; then
+      echo "Failed to update ArgoCD repository Secret ${name} in namespace ${namespace} (it may have been modified concurrently); run this command again"
+      return 1
+    fi
+    return 0
+  fi
+
+  # No connection for the repository URL: create one without overwriting any other Secret
+  name="${GITOPS_BOOTSTRAP_REPO_SECRET_DEFAULT_NAME}"
+  if ! existing="$(oc get secret "${name}" -n "${namespace}" --ignore-not-found -o name 2> /dev/null)"; then
+    echo "Unable to check for ArgoCD repository Secret ${name} in namespace ${namespace}; no repository Secret was changed"
+    return 1
+  fi
+  if [[ -n "${existing}" ]]; then
+    hash="$(gitops_bootstrap_short_hash "${target}")"
+    if [[ ! "${hash}" =~ ^[0-9a-f]{8}$ ]]; then
+      echo "Unable to compute a name for the ArgoCD repository Secret (sha256sum or shasum is required)"
+      return 1
+    fi
+    name="ghe-repo-${hash}"
+    if ! existing="$(oc get secret "${name}" -n "${namespace}" --ignore-not-found -o name 2> /dev/null)" || [[ -n "${existing}" ]]; then
+      echo "Cannot create an ArgoCD repository Secret: ${GITOPS_BOOTSTRAP_REPO_SECRET_DEFAULT_NAME} and ${name} already exist in namespace ${namespace} for other purposes"
+      return 1
+    fi
+  fi
+  echo "Creating ArgoCD repository Secret ${name} in namespace ${namespace}"
+  if ! gitops_bootstrap_render_repo_secret "${name}" "${tmpDir}/rendered.yaml" || ! oc create -f "${tmpDir}/rendered.yaml" > /dev/null 2>&1; then
+    echo "Failed to create ArgoCD repository Secret ${name} in namespace ${namespace}"
+    return 1
+  fi
+}
+
+# Ensure exactly one ArgoCD repository Secret exists for APP_REPO_URL in ARGOCLUSTER_NAMESPACE.
+# An existing matching Secret (any name) is updated in place, a new Secret is only created when none matches, and several
+# matching Secrets cause a failure without any change. Secrets are never deleted and credentials are never printed.
+function gitops_bootstrap_ensure_repo_secret() {
+  local tmpDir rc
+  if ! command -v jq &> /dev/null; then
+    echo "jq is required to manage the ArgoCD repository Secret but was not found"
+    return 1
+  fi
+  if ! tmpDir="$(umask 077; mktemp -d)"; then
+    echo "Unable to create a temporary directory for the ArgoCD repository Secret"
+    return 1
+  fi
+  gitops_bootstrap_ensure_repo_secret_in "${tmpDir}"
+  rc=$?
+  rm -rf "${tmpDir}"
+  return ${rc}
+}
+
 function gitops_bootstrap_help() {
   [[ -n "$1" ]] && echo_warning "$1"
   reset_colors
@@ -30,7 +254,18 @@ AWS Secrets Manager Configuration:
 GitHub Repository Configuration:
       --github-url ${COLOR_YELLOW}APP_REPO_URL${TEXT_RESET}                        URL to the GitHub repository holding your ArgoCD applications
       --github-revision ${COLOR_YELLOW}APP_REPO_REVISION${TEXT_RESET}              Revision (branch or tag) of your application repository to use
-      --github-pat ${COLOR_YELLOW}APP_REPO_PAT${TEXT_RESET}                        Personal Access Token to access your GitHub repository
+      --github-pat ${COLOR_YELLOW}APP_REPO_PAT${TEXT_RESET}                        Personal Access Token to access your GitHub repository. Only used when no GitHub App ID or Installation ID is provided
+      --github-app-id ${COLOR_YELLOW}GITHUB_APP_ID${TEXT_RESET}                    GitHub App ID
+      --github-app-installation-id ${COLOR_YELLOW}GITHUB_APP_INSTALLATION_ID${TEXT_RESET}  GitHub App Installation ID
+      --github-app-private-key ${COLOR_YELLOW}GITHUB_APP_PRIVATE_KEY${TEXT_RESET}      GitHub App private key PEM content (not a file path)
+      --github-enterprise-api-url ${COLOR_YELLOW}GITHUB_ENTERPRISE_API_URL${TEXT_RESET}  GitHub Enterprise API base URL, e.g. https://github.ibm.com/api/v3 (GitHub App only, optional)
+      --github-proxy ${COLOR_YELLOW}GITHUB_PROXY${TEXT_RESET}                    Optional proxy URL used by ArgoCD to access the GitHub repository
+      --github-skip-server-verification ${COLOR_YELLOW}GITHUB_SKIP_SERVER_VERIFICATION${TEXT_RESET}  Skip TLS server verification, true or false (defaults to false)
+      --github-ca-cert ${COLOR_YELLOW}GITHUB_CA_CERT${TEXT_RESET}                  CA certificate PEM content to trust for the GitHub host (optional, separate from the GitHub App private key)
+
+Authentication: GitHub App authentication takes priority. Providing --github-app-id or --github-app-installation-id selects it and requires --github-app-id,
+--github-app-installation-id and --github-app-private-key to all be provided; incomplete credentials fail even when --github-pat is set.
+Otherwise --github-pat is used. When both are provided the GitHub App is used and the PAT is ignored.
 
 Other Commands:
   -h, --help                                            Show this help message
@@ -114,6 +349,27 @@ function gitops_bootstrap_noninteractive() {
       --github-pat)
         export APP_REPO_PAT=$1 && shift
         ;;
+      --github-app-id)
+        export GITHUB_APP_ID=$1 && shift
+        ;;
+      --github-app-installation-id)
+        export GITHUB_APP_INSTALLATION_ID=$1 && shift
+        ;;
+      --github-app-private-key)
+        export GITHUB_APP_PRIVATE_KEY=$1 && shift
+        ;;
+      --github-enterprise-api-url)
+        export GITHUB_ENTERPRISE_API_URL=$1 && shift
+        ;;
+      --github-proxy)
+        export GITHUB_PROXY=$1 && shift
+        ;;
+      --github-skip-server-verification)
+        export GITHUB_SKIP_SERVER_VERIFICATION=$1 && shift
+        ;;
+      --github-ca-cert)
+        export GITHUB_CA_CERT=$1 && shift
+        ;;
 
       # Show help
       -h|--help)
@@ -146,9 +402,48 @@ function gitops_bootstrap_noninteractive() {
     exit 1
   fi
 
-  if [ -z $APP_REPO_URL ] || [ -z $APP_REPO_PAT ]|| [ -z $APP_REPO_REVISION ]; then
-    echo 'No Environment watcher github repository provided, make sure to provide --github-pat, --github-url, and  --github-revision'
+  if [[ -z "${APP_REPO_URL:-}" || -z "${APP_REPO_REVISION:-}" ]]; then
+    echo 'GitHub repository URL and revision are required; provide --github-url and --github-revision'
     exit 1
+  fi
+
+  # GitHub App authentication takes priority over a PAT. The private key is the PEM content in GITHUB_APP_PRIVATE_KEY.
+  # Supplying the App ID or the Installation ID selects GitHub App authentication, which then requires all three credentials
+  # (even when a PAT is present). A private key on its own does not select it, because it may come from a shared Secret.
+  if [[ -n "${GITHUB_APP_ID:-}" || -n "${GITHUB_APP_INSTALLATION_ID:-}" ]]; then
+    local missingAppCredentials=()
+    [[ -z "${GITHUB_APP_ID:-}" ]] && missingAppCredentials+=("--github-app-id")
+    [[ -z "${GITHUB_APP_INSTALLATION_ID:-}" ]] && missingAppCredentials+=("--github-app-installation-id")
+    [[ -z "${GITHUB_APP_PRIVATE_KEY:-}" ]] && missingAppCredentials+=("--github-app-private-key (GITHUB_APP_PRIVATE_KEY)")  # pragma: allowlist secret
+    if [[ ${#missingAppCredentials[@]} -gt 0 ]]; then
+      echo "GitHub App credentials are incomplete: --github-app-id, --github-app-installation-id and --github-app-private-key (GITHUB_APP_PRIVATE_KEY) are all required. Missing: ${missingAppCredentials[*]}"
+      exit 1
+    fi
+    export GITHUB_APP_PRIVATE_KEY="${GITHUB_APP_PRIVATE_KEY//$'\r'/}"
+    if ! gitops_bootstrap_is_pem_private_key "${GITHUB_APP_PRIVATE_KEY}"; then
+      echo 'GITHUB_APP_PRIVATE_KEY must contain the PEM content of the private key (not a file path)'
+      exit 1
+    fi
+    export GITHUB_AUTH_METHOD="github-app"
+  elif [[ -n "${APP_REPO_PAT:-}" ]]; then
+    export GITHUB_AUTH_METHOD="pat"
+  else
+    echo 'Provide all of --github-app-id, --github-app-installation-id and --github-app-private-key (GITHUB_APP_PRIVATE_KEY), or --github-pat'
+    exit 1
+  fi
+
+  if [[ "${GITHUB_SKIP_SERVER_VERIFICATION:-false}" != "true" && "${GITHUB_SKIP_SERVER_VERIFICATION:-false}" != "false" ]]; then
+    echo 'GITHUB_SKIP_SERVER_VERIFICATION must be true or false'
+    exit 1
+  fi
+
+  # The CA certificate is trusted for the host of the repository URL
+  if [[ -n "${GITHUB_CA_CERT:-}" ]]; then
+    if [[ "${GITHUB_CA_CERT}" != *"-----BEGIN CERTIFICATE-----"* ]]; then
+      echo 'GITHUB_CA_CERT must contain PEM encoded certificate content (not a file path)'
+      exit 1
+    fi
+    export GITHUB_CA_HOST=$(echo "${APP_REPO_URL}" | sed -E 's#^[A-Za-z0-9+.-]+://([^/@]*@)?([^/:]+).*#\2#')
   fi
 
   # Validate restricted-access constraints
@@ -231,7 +526,21 @@ function gitops_bootstrap() {
   echo_h2 "GitHub Repository" "    "
   echo_reset_dim "Repository URL ................. ${COLOR_MAGENTA}${APP_REPO_URL}"
   echo_reset_dim "Repository Revision ............ ${COLOR_MAGENTA}${APP_REPO_REVISION}"
-  echo_reset_dim "Personal Access Token .......... ${COLOR_MAGENTA}${APP_REPO_PAT:0:4}<snip>"
+  if [[ "${GITHUB_AUTH_METHOD}" == "pat" ]]; then
+    echo_reset_dim "Repository Authentication ...... ${COLOR_MAGENTA}Personal Access Token"
+  else
+    echo_reset_dim "Repository Authentication ...... ${COLOR_MAGENTA}GitHub App (${GITHUB_APP_ID})"
+    if [[ -n "${GITHUB_ENTERPRISE_API_URL:-}" ]]; then
+      echo_reset_dim "Enterprise API URL ............. ${COLOR_MAGENTA}${GITHUB_ENTERPRISE_API_URL}"
+    fi
+  fi
+  if [[ -n "${GITHUB_PROXY:-}" ]]; then
+    echo_reset_dim "Proxy .......................... ${COLOR_MAGENTA}${GITHUB_PROXY}"
+  fi
+  echo_reset_dim "Skip Server Verification ....... ${COLOR_MAGENTA}${GITHUB_SKIP_SERVER_VERIFICATION:-false}"
+  if [[ -n "${GITHUB_CA_CERT:-}" ]]; then
+    echo_reset_dim "CA Certificate ................. ${COLOR_MAGENTA}provided for ${GITHUB_CA_HOST}"
+  fi
   reset_colors
 
 
@@ -296,8 +605,9 @@ function gitops_bootstrap() {
   oc wait --for=jsonpath='{.status.repo}'=Running argocd/${ARGOCD_CR_NAME} -n ${ARGOCLUSTER_NAMESPACE} --timeout=30m
   oc wait --for=jsonpath='{.status.applicationController}'=Running argocd/${ARGOCD_CR_NAME} -n ${ARGOCLUSTER_NAMESPACE} --timeout=30m
 
-  # 6. Add the GitHub PAT secret (used to authenticate to your environment repository, which is assumed to be private)
-  jinjanate_commmon ${CLI_DIR}/templates/gitops/bootstrap/secret-github.yaml.j2 | oc apply -f -
+  # 6. Add the repository secret using PAT (legacy) or GitHub App authentication.
+  echo 'Ensure ArgoCD repository Secret'
+  gitops_bootstrap_ensure_repo_secret || exit 1
 
   # 7. Add the root project and application
   jinjanate_commmon ${CLI_DIR}/templates/gitops/bootstrap/mas-appproject.yaml.j2 | oc apply -f -

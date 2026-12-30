@@ -121,6 +121,18 @@ class AiserviceTeanantIDValidator(Validator):
 
 
 class StorageClassValidator(Validator):
+    def __init__(self, allowNone: bool = False):
+        """
+        Validate that a StorageClass exists on the target cluster
+
+        Args:
+            allowNone (bool): When True, the literal answer ``none`` is
+                accepted for prompts that offer it as the "no suitable class"
+                answer (the install flavour's ReadWriteMany prompt) -- there
+                is no storage class actually named "none" to look up.
+        """
+        self.allowNone = allowNone
+
     def validate(self, document: Document) -> None:
         """
         Validate that a StorageClass exists on the target cluster
@@ -129,6 +141,9 @@ class StorageClassValidator(Validator):
 
         if not name or not name.strip():
             raise ValidationError(message="Please enter a storage class name", cursor_position=0)
+
+        if self.allowNone and name.strip() == "none":
+            return
 
         dynClient = dynamic.DynamicClient(api_client.ApiClient(configuration=config.load_kube_config()))
         if getStorageClass(dynClient, name) is None:
@@ -143,6 +158,20 @@ class YesNoValidator(Validator):
         response = document.text
         if response.lower() not in ["y", "n", "yes", "no"]:
             raise ValidationError(message="Enter a valid response: y(es), n(o)", cursor_position=len(response))
+
+
+class ListOptionValidator(Validator):
+    def __init__(self, options: List[str]) -> None:
+        self.options: List[str] = options
+
+    def validate(self, document: Document) -> None:
+        """
+        Validate that a response is one of a fixed set of options (as offered
+        by a WordCompleter drop-down)
+        """
+        response = document.text
+        if response not in self.options:
+            raise ValidationError(message=f"Enter one of: {', '.join(self.options)}", cursor_position=len(response))
 
 
 class IntValidator(Validator):

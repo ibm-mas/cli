@@ -40,6 +40,11 @@ spec:
       description: Optional MAS custom labels, comma separated list of key=value pairs
       default: ""
 
+    # Manual route management (set when Service Mesh is used)
+    - name: mas_manual_route_mgmt
+      type: string
+      default: ""
+
     # Install Step
     # -------------------------------------------------------------------------
     # Application - Operator
@@ -213,10 +218,6 @@ spec:
       type: string
       description: Set true if you want to configure JMS queues. It is false by default.
       default: "" # default is handled by ansible-devops
-    - name: mas_manage_attachment_configuration_mode
-      type: string
-      description: Manage attachment configuration mode (cr or db)
-      default: ""
     - name: mas_manage_attachments_provider
       type: string
       description: Manage attachment provider (filestorage, ibm, aws)
@@ -471,6 +472,8 @@ spec:
       env:
         - name: DEVOPS_SUITE_NAME
           value: app-$(params.mas_app_id)-cfg
+        - name: MAS_MANUAL_ROUTE_MGMT
+          value: $(params.mas_manual_route_mgmt)
         # MAS Details
         - name: MAS_CONFIG_DIR
           value: /workspace/configs
@@ -556,8 +559,6 @@ spec:
           value: $(params.mas_app_settings_default_jms)
         - name: MAS_POD_TEMPLATES_DIR
           value: /workspace/pod-templates
-        - name: MAS_MANAGE_ATTACHMENT_CONFIGURATION_MODE
-          value: $(params.mas_manage_attachment_configuration_mode)
         - name: MAS_MANAGE_ATTACHMENTS_PROVIDER
           value: $(params.mas_manage_attachments_provider)
         - name: IMAGESTITCHING_STORAGE_CLASS

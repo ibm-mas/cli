@@ -72,7 +72,23 @@ def _parse_args_wrapper(args=None, namespace=None):
 
 
 # Define all available collectors
-ALL_COLLECTORS = ["ocp", "db2", "kafka", "mongodb", "cp4d", "cert-manager", "grafana", "sls", "mas", "rhoai", "aiservice", "lic", "pipelines", "amlen"]
+ALL_COLLECTORS = [
+    "ocp",
+    "db2",
+    "kafka",
+    "mongodb",
+    "cp4d",
+    "cert-manager",
+    "grafana",
+    "sls",
+    "mas",
+    "rhoai",
+    "aiservice",
+    "lic",
+    "pipelines",
+    "amlen",
+    "servicemesh",
+]
 
 
 def validateCollectors(collectorsStr: str) -> str:
@@ -146,6 +162,15 @@ masGroup.add_argument(
     type=str,
     default="core,add,assist,iot,monitor,manage,optimizer,predict,visualinspection,pipelines,facilities",
     help="Limit must-gather to a subset of MAS namespaces (comma-separated list)",
+)
+
+# SLS Content Controls group
+slsGroup = mustGatherArgParser.add_argument_group("SLS Content Controls")
+slsGroup.add_argument(
+    "--sls-namespaces",
+    type=str,
+    default=None,
+    help="Collect these SLS namespaces (comma-separated list) instead of the SLS bound to the MAS instances",
 )
 
 # AI Service Content Controls group

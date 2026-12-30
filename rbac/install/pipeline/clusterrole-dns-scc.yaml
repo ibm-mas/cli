@@ -1,0 +1,69 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:dns-scc
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:install-pipeline:dns-scc
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-install-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:install-pipeline:dns-scc
+rules:
+  # --dns-provider cis: the webhook v1alpha1.acme.cis.ibm.com APIService is cluster-scoped
+  - apiGroups:
+      - apiregistration.k8s.io
+    resources:
+      - apiservices
+    verbs:
+      - get
+      - create
+      - patch
+
+  # --visualinspection-channel: suite_app_install creates the cluster-scoped ibm-mas-visualinspection-scc.
+  # This has to be a ClusterRole, a Role/RoleBinding cannot grant access to a cluster-scoped resource.
+  # create can't be limited by name, get and patch can.
+  - apiGroups:
+      - security.openshift.io
+    resources:
+      - securitycontextconstraints
+    verbs:
+      - create
+  - apiGroups:
+      - security.openshift.io
+    resources:
+      - securitycontextconstraints
+    resourceNames:
+      - ibm-mas-visualinspection-scc
+    verbs:
+      - get
+      - patch
+
+  # --visualinspection-channel: "oc adm policy remove-scc-from-user anyuid" deletes the ClusterRoleBinding when the
+  # visualinspection operator is the last subject (e.g. when MongoDB CE is not installed in the cluster)
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterrolebindings
+    resourceNames:
+      - system:openshift:scc:anyuid
+    verbs:
+      - delete
+
+  # suite_dns grants the anyuid SCC to the cert-manager-webhook-ibm-cis service account
+  # (oc adm policy add-scc-to-user anyuid), which creates a RoleBinding to this ClusterRole
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+    verbs:
+      - bind
+    resourceNames:
+      - system:openshift:scc:anyuid

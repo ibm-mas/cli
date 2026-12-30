@@ -1,0 +1,117 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-uninstall-pipeline
+    namespace: mas-{{ mas_instance_id }}-pipelines
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:uninstall-pipeline
+rules:
+  # Namespaces deleted by the uninstall (MAS core, MAS apps, and the selected dependencies)
+  - apiGroups:
+      - ""
+    resources:
+      - namespaces
+    verbs:
+      - get
+      - delete
+    resourceNames:
+      - mas-{{ mas_instance_id }}-core
+      - mas-{{ mas_instance_id }}-manage
+      - mas-{{ mas_instance_id }}-monitor
+      - mas-{{ mas_instance_id }}-predict
+      - mas-{{ mas_instance_id }}-assist
+      - mas-{{ mas_instance_id }}-visualinspection
+      - mas-{{ mas_instance_id }}-iot
+      - mas-{{ mas_instance_id }}-facilities
+      - mas-{{ mas_instance_id }}-optimizer
+      - ibm-sls
+      - mongoce
+      - grafana
+      - grafana5
+
+  # Cert-manager is removed by deleting its projects
+  - apiGroups:
+      - project.openshift.io
+    resources:
+      - projects
+    verbs:
+      - get
+      - delete
+    resourceNames:
+      - cert-manager
+      - cert-manager-operator
+
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - clusterissuers
+    verbs:
+      - get
+      - delete
+    resourceNames:
+      - mas-{{ mas_instance_id }}-core-internal-issuer
+      - mas-{{ mas_instance_id }}-core-public-issuer
+      - mas-{{ mas_instance_id }}-ca
+
+  - apiGroups:
+      - apiextensions.k8s.io
+    resources:
+      - customresourcedefinitions
+    verbs:
+      - get
+      - delete
+    resourceNames:
+      - certificates.cert-manager.io
+      - certificaterequests.cert-manager.io
+      - clusterissuers.cert-manager.io
+      - issuers.cert-manager.io
+
+  # Grafana operator RBAC
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - clusterroles
+      - clusterrolebindings
+    verbs:
+      - get
+      - delete
+    resourceNames:
+      - grafana-operator
+
+  # The uninstall looks for resources in namespaces that may not exist (apps that were never installed, or
+  # IBM Common Services on clusters using Red Hat cert-manager) and without cluster-wide read access a
+  # missing namespace results in a 403 rather than a 404.  The delete permissions are all namespaced.
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - cert-manager.io
+    resources:
+      - certificates
+      - issuers
+    verbs:
+      - get
+
+  # SLS checks that there are no Truststores left after the MAS core namespace has been deleted
+  - apiGroups:
+      - truststore-mgr.ibm.com
+    resources:
+      - truststores
+    verbs:
+      - list

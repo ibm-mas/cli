@@ -48,12 +48,6 @@ metadata:
   namespace: mongoce
 rules:
   - apiGroups:
-      - ""
-    resources:
-      - namespaces
-    verbs:
-      - patch
-  - apiGroups:
       - mongodbcommunity.mongodb.com
     resources:
       - mongodbcommunity
@@ -74,7 +68,18 @@ rules:
     resources:
       - deployments
     verbs:
+      - get
+      - list
+      - watch
       - create
+      - patch
+  # MongoDB upgrade: "oc patch deployment mongodb-kubernetes-operator --subresource=scale"
+  - apiGroups:
+      - apps
+    resources:
+      - deployments/scale
+    verbs:
+      - get
       - patch
   - apiGroups:
       - cert-manager.io
@@ -82,6 +87,9 @@ rules:
       - issuers
       - certificates
     verbs:
+      - get
+      - list
+      - watch
       - create
       - patch
   - apiGroups:
