@@ -125,6 +125,12 @@ Command Reference
 - `--gpu-worker-count GPU_WORKERS` - Number of GPU worker nodes (optional)
 - `--gpu-workerpool-name GPU_WORKERPOOL_NAME` - GPU workerpool name (optional)
 
+### Service Mesh Installation
+- `--install-service-mesh` - Install Red Hat OpenShift Service Mesh on the new cluster using the [`servicemesh` role](https://ibm-mas.github.io/ansible-devops/roles/servicemesh/) (optional)
+- `--install-kiali` - Also install Kiali as a monitoring UI for Service Mesh (optional)
+
+The default Service Mesh version requires OpenShift 4.20 or later, so a lower `--ocp-version` is rejected when `--install-service-mesh` is set. To install MAS on the cluster with Service Mesh enabled, see the Service Mesh settings in [Interactive Install](install.md#interactive-install).
+
 ### Other Options
 - `--no-confirm` - Skip confirmation prompt
 - `-h, --help` - Display help message

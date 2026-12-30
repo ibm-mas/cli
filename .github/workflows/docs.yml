@@ -26,7 +26,7 @@ jobs:
 
       - name: Deploy
         uses: JamesIves/github-pages-deploy-action@4.1.7
-        if: ${{ github.event_name == 'release' || contains(github.event.head_commit.message, '[doc]') }}
+        if: ${{ github.event_name == 'release' || (github.ref == 'refs/heads/master' && contains(github.event.head_commit.message, '[doc]')) }}
         with:
           branch: gh-pages
           folder: site

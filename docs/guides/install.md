@@ -286,6 +286,7 @@ The interactive install will guide you through a series of questioned designed t
         <li>Whether Guided Tours are enabled</li>
         <li>Admin Mode</li>
         <li>Network Routing Mode (path or subdomain)</li>
+        <li>Service Mesh and manual route management</li>
       </ul>
       <h4>Admin Mode</h4>
       <p>Admin mode configuration is only available in MAS 9.2 and later. It controls how much delegated OpenShift administrative capability is granted to MAS.</p>
@@ -330,6 +331,27 @@ The interactive install will guide you through a series of questioned designed t
       </ul>
       <p><strong>Path-Based Routing Requirements:</strong> When using path mode, the OpenShift IngressController must be configured with <code>namespaceOwnership: InterNamespaceAllowed</code>. The CLI will validate the configuration and offer to configure it automatically if needed. <code>--ingress-controller-name</code> and <code>--configure-ingress</code> both applicable only for <code>--routing path</code>. If <code>--configure-ingress</code> not specified and the IngressController is not configured, the installation will fail with instructions.</p>
       <p><strong>Note:</strong> <code>--ingress-controller-name</code> specifies the name of the OpenShift <code>IngressController</code> resource to use for path-based routing. The <code>IngressController</code> is an OpenShift resource (in the <code>openshift-ingress-operator</code> namespace) that manages how external traffic is routed into the cluster. Defaults to <code>default</code> if not specified.</p>
+      <h4>Service Mesh</h4>
+      <p>Starting from MAS 9.2.0, you can configure Maximo Application Suite to work with <a href="https://docs.redhat.com/en/documentation/red_hat_openshift_service_mesh">Red Hat OpenShift Service Mesh</a>. The following options are available:</p>
+      <ul>
+        <li><strong>Service Mesh</strong> (<code>--servicemesh true</code>) - Configure MAS to use Service Mesh networking <strong>(default: false)</strong>
+          <ul>
+            <li>Each MAS namespace is labelled <code>istio-injection=enabled</code> so that MAS pods are created with an Istio sidecar</li>
+            <li>An allow-all egress NetworkPolicy is applied to each MAS namespace so that the sidecars can reach the Istio control plane</li>
+          </ul>
+        </li>
+        <li><strong>Manual route management</strong> (<code>--manual-routes</code>) - Disable the automatic creation of OpenShift Routes by MAS
+          <ul>
+            <li>For every Route MAS would have created, it creates a <code>routeref-*</code> ConfigMap in the application namespace containing the definition of that Route</li>
+          </ul>
+        </li>
+      </ul>
+      <p><strong>Note:</strong> Enabling Service Mesh automatically turns on manual route management, so <code>--manual-routes</code> does not need to be set as well. <code>--manual-routes</code> can also be used on its own when ingress to MAS is managed by other means. When manual route management is enabled MAS does not create Routes, so the CLI skips the validation and configuration of the OpenShift <code>IngressController</code> for path-based routing. CLI does not offer to install Maximo Visual Inspection (MVI), which does not support manual route management.</p>
+      <p><strong>Next steps:</strong> <code>mas install</code> does not install or configure Service Mesh. Service Mesh must already be installed in the cluster, and configured to monitor the MAS namespaces, before MAS is installed. A new cluster can be provisioned with Service Mesh (and optionally Kiali) using the <code>--install-service-mesh</code> and <code>--install-kiali</code> options of <code>mas provision-fyre</code>, <code>mas provision-roks</code> and <code>mas provision-roks-vpc</code>. Because MAS does not create any Routes, the MAS Admin Dashboard is not reachable after the installation until traffic is routed to MAS through the mesh. The Ansible DevOps collection provides sample roles for this:</p>
+      <ul>
+        <li><a href="https://ibm-mas.github.io/ansible-devops/roles/servicemesh/"><code>servicemesh</code></a> - install and configure Service Mesh for use with MAS</li>
+        <li><a href="https://ibm-mas.github.io/ansible-devops/roles/servicemesh_domain_config/"><code>servicemesh_domain_config</code></a> - route external traffic to MAS through the mesh, using the <code>routeref-*</code> ConfigMaps</li>
+      </ul>
     </cds-accordion-item>
     <cds-accordion-item title="Application Selection">
       <p>Select the applications that you would like to install. Note that some applications cannot be installed unless an application they depend on is also installed:</p>
