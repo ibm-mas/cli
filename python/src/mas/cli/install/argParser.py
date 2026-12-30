@@ -14,6 +14,7 @@ from os import path
 from .. import __version__ as packageVersion
 from ..cli import getHelpFormatter
 from .facilities.agents import facilitiesAgents, facilitiesAgentsDeploymentModes
+from .facilities.sizes import FACILITIES_CUSTOM_SIZE, FACILITIES_SIZES
 
 # Constants for argument choices
 DNS_PROVIDERS = ["cloudflare", "cis", "route53"]
@@ -23,7 +24,6 @@ DB2_TYPES = ["db2wh", "db2oltp"]
 TAINT_EFFECTS = ["NoSchedule", "PreferNoSchedule", "NoExecute"]
 UPGRADE_TYPES = ["regularUpgrade", "onlineUpgrade"]
 ATTACHMENT_PROVIDERS = ["filestorage", "ibm", "aws"]
-FACILITIES_SIZES = ["small", "medium", "large"]
 FACILITIES_APPOMUPGRADEMODE = ["manual", "load-only", "automatic"]
 IMAGE_PULL_POLICIES = ["IfNotPresent", "Always"]
 OLM_APPROVAL_MODES = ["Automatic", "Manual"]
@@ -836,10 +836,10 @@ facilitiesArgGroup.add_argument(
     "--facilities-size",
     dest="mas_ws_facilities_size",
     required=False,
-    help="Size of Facilities deployment",
+    help="Size of Facilities deployment. 'custom' is only valid for Facilities 9.2+ and enables per-agent deployment modes",
     default="small",
-    choices=FACILITIES_SIZES,
-    metavar="{small,medium,large}",
+    choices=FACILITIES_SIZES + [FACILITIES_CUSTOM_SIZE],
+    metavar="{small,medium,large,custom}",
 )
 facilitiesArgGroup.add_argument(
     "--facilities-pull-policy",
@@ -950,7 +950,7 @@ for agent in facilitiesAgents:
         f"--facilities-{agent}-deploymentmode",
         dest=f"mas_ws_facilities_{agent}_deploymentmode",
         required=False,
-        help=f"Facilities agent {agent} deployment mode",
+        help=f"Facilities agent {agent} deployment mode (requires --facilities-size custom)",
         default="",
         choices=facilitiesAgentsDeploymentModes[agent],
     )

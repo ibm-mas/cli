@@ -407,3 +407,27 @@ def test_spec_flags_resolve_in_parser():
     flags = parserFlagMap(installArgParser)
     for arg in INSTALL_COMMAND_ARGS:
         assert arg.dest in flags, f"dest '{arg.dest}' has no flag in installArgParser"
+
+
+def test_round_trip_facilities_custom_size_with_agent_modes():
+    """GIVEN Facilities installed with size custom and two agent modes set
+    WHEN the generated command is parsed
+    THEN --facilities-size custom and the two agent flags round-trip and unset agents are omitted
+    """
+    app = make_app(
+        params={
+            "mas_app_channel_facilities": "9.2.x",
+            "mas_ws_facilities_size": "custom",
+            "mas_ws_facilities_wfagent_deploymentmode": "shared",
+            "mas_ws_facilities_scheduleragent_deploymentmode": "dedicated",
+            "mas_ws_facilities_dataconnectagent_deploymentmode": "",
+        },
+        installFacilities=True,
+    )
+    script = app.buildCommand()
+    args, _, _, _ = parse_generated_command(script)
+
+    assert args.mas_ws_facilities_size == "custom"
+    assert args.mas_ws_facilities_wfagent_deploymentmode == "shared"
+    assert args.mas_ws_facilities_scheduleragent_deploymentmode == "dedicated"
+    assert "--facilities-dataconnectagent-deploymentmode" not in script
