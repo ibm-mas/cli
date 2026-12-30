@@ -96,6 +96,11 @@
   description: Artifactory repository for backup upload
   default: ""
 
+- name: archive_split_size
+  type: string
+  description: Split uploaded archives larger than this size into parts (size accepted by split -b, e.g. 20G), empty for no splitting
+  default: ""
+
 # Component Flags
 # -----------------------------------------------------------------------------
 - name: include_grafana

@@ -63,6 +63,11 @@ uploadArgGroup.add_argument("--s3-region", required=False, help="Region for S3 b
 uploadArgGroup.add_argument("--s3-endpoint-url", required=False, help="Endpoint url for S3 bucket")
 uploadArgGroup.add_argument("--artifactory-url", required=False, help="Artifactory URL for backup upload")
 uploadArgGroup.add_argument("--artifactory-repository", required=False, help="Artifactory repository for backup upload")
+uploadArgGroup.add_argument(
+    "--archive-split-size",
+    required=False,
+    help="Split uploaded archives larger than this size into parts (size accepted by 'split -b', e.g. 20G). Archives are not split by default",
+)
 
 manageAppArgGroup = backupArgParser.add_argument_group("Manage Application Backup", "Configure backup of the Manage application and its database.")
 manageAppArgGroup.add_argument(

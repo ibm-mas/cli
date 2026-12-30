@@ -73,6 +73,7 @@ class BackupApp(BaseApp):
                 "s3_endpoint_url",
                 "artifactory_url",
                 "artifactory_repository",
+                "archive_split_size",
                 # Manage App Backup
                 "manage_workspace_id",
                 "backup_manage_app",
