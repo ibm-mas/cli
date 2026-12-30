@@ -128,10 +128,10 @@ if [[ "$NO_GALAXY" == "true" ]]; then
 
 else
 
-download_branch_build() {
-    local branch_name="$1"
-    local target_url="${ARTIFACTORY_GENERIC_RELEASE_URL}/ibm-mas/ansible-devops/branches/ibm-mas_devops-${branch_name}.tar.gz"
-    local dest_file="/tmp/install/ibm-mas_devops.tar.gz"
+    download_branch_build() {
+        local branch_name="$1"
+        local target_url="${ARTIFACTORY_GENERIC_RELEASE_URL}/ibm-mas/ansible-devops/branches/ibm-mas_devops-${branch_name}.tar.gz"
+        local dest_file="/tmp/install/ibm-mas_devops.tar.gz"
 
         curl -s -H "Authorization:Bearer $ARTIFACTORY_TOKEN" "$target_url" -o "$dest_file"
         if tar -tzf "$dest_file" > /dev/null 2>&1; then
