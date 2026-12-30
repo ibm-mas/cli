@@ -29,6 +29,15 @@ rules:
       - list
       - patch
 
+  # suite_upgrade waits for the subscription's install plan to be approved (wait_for_subscription_approval lists installplans)
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+    verbs:
+      - get
+      - list
+
   # suite_upgrade and suite_app_upgrade read the OperatorCondition to determine the installed operator version
   - apiGroups:
       - operators.coreos.com
