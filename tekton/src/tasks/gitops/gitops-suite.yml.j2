@@ -154,6 +154,9 @@ spec:
     - name: allow_list
       type: string
       default: ""
+    - name: allow_list_own_subscription_level_charging
+      type: string
+      default: "false"
     - name: enhanced_dr
       type: string
       default: "false"
@@ -315,6 +318,8 @@ spec:
 
       - name: ALLOW_LIST
         value: $(params.allow_list)
+      - name: ALLOW_LIST_OWN_SUBSCRIPTION_LEVEL_CHARGING
+        value: $(params.allow_list_own_subscription_level_charging)
       - name: ENHANCED_DR
         value: $(params.enhanced_dr)
       - name: ADDITIONAL_VPN

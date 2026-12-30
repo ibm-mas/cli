@@ -44,6 +44,9 @@ mas_wipe_mongo_data: false
 {% if ALLOW_LIST is defined and ALLOW_LIST != '' %}
 allow_list:
   ips: {{ ALLOW_LIST }}
+{% if ALLOW_LIST_OWN_SUBSCRIPTION_LEVEL_CHARGING is defined and ALLOW_LIST_OWN_SUBSCRIPTION_LEVEL_CHARGING == 'true' %}
+  own_subscription_level_charging: true
+{% endif %}
 {% endif %}
 
 {% if ADDITIONAL_VPN is defined and ADDITIONAL_VPN != '' %}
