@@ -5,6 +5,18 @@
 # namespace "mas update" detected, or --db2-namespace), apply the file like this:
 #   sed 's/namespace: db2u/namespace: <your-namespace>/' db2u.yaml | oc apply -f -
 # The "update-db2" task fails with "cannot list resource db2uclusters" in the Db2 namespace when this file is not applied.
+#
+# pods/exec: the Role below lets the update pipeline service account run commands inside ANY pod in the Db2
+# namespace (pods/exec get + create, with pods get + list).  That is shell access to every container in the namespace
+# (anything the containers can read, such as database data and mounted secrets), not just the Db2 engine pod.  It is needed only for the Db2 v11 to v12 upgrade, and only for
+# two read-only "db2 get db config ... | grep STMTHEAP" calls (see the rule below).  A "mas update" that does not
+# upgrade Db2 to v12 never uses it, but the grant stays in place for as long as this Role exists.
+# To reduce the exposure:
+#   - Remove the pods/exec rule (the last rule of the Role) before applying this file when no Db2 v12 upgrade is planned
+#   - Remove the Role and RoleBinding "mas:update-pipeline:db2u" from the Db2 namespace once the update has finished:
+#       oc delete rolebinding,role mas:update-pipeline:db2u -n <your-namespace>
+#   - Limit pods/exec to the Db2 engine pod with resourceNames (c-<instance>-db2u-0).  It is not set here because the name
+#     differs per Db2 instance
 ---
 # The Db2 role looks up the db2u-operator PackageManifest in the ibm-common-services namespace to find the default
 # channel.  Why ClusterRole: that namespace does not exist on clusters without Common Services, and a namespace that
@@ -61,7 +73,6 @@ rules:
   - apiGroups:
       - operators.coreos.com
     resources:
-      - installplans
       - operatorgroups
       - subscriptions
     verbs:
@@ -69,6 +80,14 @@ rules:
       - list
       - create
       - patch
+  # apply_subscription only reads InstallPlans while waiting for the install, it never approves or creates them
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+    verbs:
+      - get
+      - list
 
   # After the upgrade the pipeline reads the OperatorCondition to confirm the new operator version
   - apiGroups:
@@ -125,6 +144,8 @@ rules:
     verbs:
       - get
       - list
+  # pods/exec: the only uses are two read-only "su - db2inst1 -c 'db2 get db config for <db> | grep STMTHEAP'" calls in pod
+  # c-<instance>-db2u-0, one fallback when STMTHEAP is not in the CR and one to verify the patch (patch-stmtheap-instance.yml)
   - apiGroups:
       - ""
     resources:

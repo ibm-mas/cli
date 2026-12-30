@@ -196,6 +196,16 @@ rules:
     verbs:
       - list
 
+  # MAS update lists the ClusterServiceVersions in the "ibm-cpd-operators" namespace to read the version of the cpd-platform operator, which it
+  # needs to work out the installed Cloud Pak for Data product version (getCpdOperatorVersion).  Without this the call gets a 403, which the CLI
+  # swallows (logged at debug level only), so nothing visible fails.
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - clusterserviceversions
+    verbs:
+      - list
+
   # MAS update checks whether IBM Watson Discovery or Watson OpenScale are installed (in the ibm-cpd namespace)
   - apiGroups:
       - discovery.watson.ibm.com

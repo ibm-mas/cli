@@ -40,7 +40,6 @@ rules:
   - apiGroups:
       - operators.coreos.com
     resources:
-      - installplans
       - operatorgroups
       - subscriptions
     verbs:
@@ -48,6 +47,14 @@ rules:
       - list
       - create
       - patch
+  # apply_subscription only reads InstallPlans while waiting for the install, it never approves or creates them
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+    verbs:
+      - get
+      - list
 
   # The entitlement, SLS and tenant API key secrets are copied here
   - apiGroups:

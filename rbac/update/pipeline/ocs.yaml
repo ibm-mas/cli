@@ -34,12 +34,19 @@ rules:
     resources:
       - subscriptions
       - operatorgroups
-      - installplans
     verbs:
       - get
       - list
       - create
       - patch
+  # apply_subscription only reads InstallPlans while waiting for the install, it never approves or creates them
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+    verbs:
+      - get
+      - list
 
   # The ocs role reads the StorageCluster and updates its version to match the OCP version
   - apiGroups:

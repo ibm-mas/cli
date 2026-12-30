@@ -105,7 +105,6 @@ rules:
   - apiGroups:
       - operators.coreos.com
     resources:
-      - installplans
       - operatorgroups
       - subscriptions
     verbs:
@@ -113,6 +112,14 @@ rules:
       - list
       - create
       - patch
+  # apply_subscription only reads InstallPlans while waiting for the install, it never approves or creates them
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+    verbs:
+      - get
+      - list
 
   # ODH migration and RHOAI v2 to v3 reinstall: remove the operators and their CSVs
   # CSV names include the operator version, so they cannot be restricted by name
@@ -161,7 +168,6 @@ rules:
   - apiGroups:
       - operators.coreos.com
     resources:
-      - installplans
       - operatorgroups
       - subscriptions
     verbs:
@@ -169,6 +175,14 @@ rules:
       - list
       - create
       - patch
+  # apply_subscription only reads InstallPlans while waiting for the install, it never approves or creates them
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - installplans
+    verbs:
+      - get
+      - list
   # RHOAI v2 to v3 reinstall removes the rhods-operator Subscription and its CSV
   - apiGroups:
       - operators.coreos.com
