@@ -75,4 +75,3 @@ pytest.log
 
 # GitHub App private keys must never be committed
 github-app-private-key.pem
-image/cli/install/ansible_collections
