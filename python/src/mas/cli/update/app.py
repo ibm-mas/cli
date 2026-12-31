@@ -501,6 +501,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
         return [
             "v9-261231-amd64",
             "v9-261217-amd64",
+            "v9-261207-amd64",
         ]
 
     def checkCatalog(self) -> None:
