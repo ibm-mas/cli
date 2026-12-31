@@ -20,7 +20,7 @@ python3 /opt/app-root/src/register-start.py
 PLAYBOOK_NAME="$1"
 
 # Send Slack start notification if configured
-if [ -n "$SLACK_TOKEN" ] && [ -n "$SLACK_CHANNEL" ]; then
+if [ -n "$SLACK_CHANNEL" ] && { [ -n "$SLACK_TOKEN" ] || [ -n "$IBM_SECRETS_MANAGER_INSTANCE_ID" ]; }; then
   python3 /opt/app-root/bin/mas-devops-notify-slack \
     --action ansible-start \
     --task-name "$DEVOPS_SUITE_NAME" \
@@ -34,7 +34,7 @@ ansible-playbook ibm.mas_devops."$@"
 rc=$?
 
 # Send Slack completion notification if configured
-if [ -n "$SLACK_TOKEN" ] && [ -n "$SLACK_CHANNEL" ]; then
+if [ -n "$SLACK_CHANNEL" ] && { [ -n "$SLACK_TOKEN" ] || [ -n "$IBM_SECRETS_MANAGER_INSTANCE_ID" ]; }; then
   python3 /opt/app-root/bin/mas-devops-notify-slack \
     --action ansible-complete \
     --rc $rc \
