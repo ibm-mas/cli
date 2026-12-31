@@ -17,7 +17,7 @@ from halo import Halo
 
 from ..cli import BaseApp
 from .argParser import setupRBACArgParser
-from .optional_update_rbac import detectOptionalUpdateManifests, namespaceExists, renderOptionalUpdateManifest
+from .optional_update_rbac import OptionalUpdateManifest, detectOptionalUpdateManifests, namespaceExists, renderOptionalUpdateManifest
 from mas.devops.mas import getInstalledApps, getMasChannel
 from mas.devops.tekton import prepareInstallRBAC
 
@@ -89,11 +89,15 @@ class SetupRBACApp(BaseApp):
                 f.write("resources:\n  - aiservice.yaml\n")
             prepareInstallRBAC(dynClient=self.dynamicClient, namespace=pipelineNamespace, instanceId=instanceId, installRBACDir=tmpDir)
 
-    def applyOptionalUpdateRBAC(self, pipelineNamespace: str, bundleDir: str) -> None:
+    def planOptionalUpdateRBAC(self, bundleDir: str) -> list[tuple[OptionalUpdateManifest, list[str]]]:
         """
-        Apply the optional update RBAC files (Db2, Kafka, MongoDB, ...) for the dependencies installed on the cluster.
+        Find the optional update RBAC files (Db2, Kafka, MongoDB, ...) for the dependencies installed on the cluster, and render them.
         These files are not part of the update kustomization, because their RoleBindings need the dependency's namespace to exist.
-        Each is applied to the namespaces where the dependency was found, without creating those namespaces.
+        Each is rendered for the namespaces where the dependency was found, without creating those namespaces.
+
+        Returns:
+            list: A (manifest, rendered) pair for each dependency found.  rendered has one entry for each manifest to apply, and is
+                empty when nothing in the file can be applied (for example when its namespace does not exist).
         """
         namespaceCache: dict[str, bool] = {}
 
@@ -102,6 +106,7 @@ class SetupRBACApp(BaseApp):
                 namespaceCache[name] = namespaceExists(self.dynamicClient, name)
             return namespaceCache[name]
 
+        plan: list[tuple[OptionalUpdateManifest, list[str]]] = []
         for optional in detectOptionalUpdateManifests(self.dynamicClient):
             manifestPath = path.join(bundleDir, "pipeline", optional.manifest)
             if not path.isfile(manifestPath):
@@ -117,14 +122,20 @@ class SetupRBACApp(BaseApp):
 
             # A namespace-specific file is applied once per namespace where the dependency was found
             rendered = [renderOptionalUpdateManifest(content, wanted, optional.defaultNamespace, ns) for ns in (optional.namespaces or [None])]
-            for manifest in filter(None, rendered):
+            plan.append((optional, [manifest for manifest in rendered if manifest]))
+        return plan
+
+    def applyOptionalUpdateRBAC(self, pipelineNamespace: str, plan: list[tuple[OptionalUpdateManifest, list[str]]]) -> None:
+        """Apply the optional update RBAC files from planOptionalUpdateRBAC."""
+        for optional, rendered in plan:
+            for manifest in rendered:
                 with tempfile.TemporaryDirectory() as tmpDir:
                     with open(path.join(tmpDir, optional.manifest), "w") as f:
                         f.write(manifest)
                     with open(path.join(tmpDir, "kustomization.yaml"), "w") as f:
                         f.write(f"resources:\n  - {optional.manifest}\n")
                     prepareInstallRBAC(dynClient=self.dynamicClient, namespace=pipelineNamespace, instanceId="", installRBACDir=tmpDir)
-            if any(rendered):
+            if rendered:
                 logger.info(f"Applied optional update RBAC {optional.manifest} for {optional.description}")
 
     def _applySupplementalRBAC(
@@ -135,6 +146,7 @@ class SetupRBACApp(BaseApp):
         bundleDir: str,
         aiserviceInstanceId: str | None,
         manageFoundation: bool,
+        optionalUpdatePlan: list[tuple[OptionalUpdateManifest, list[str]]],
     ) -> None:
         """Apply any action-specific supplemental RBAC bundles."""
         if action == "upgrade" and manageFoundation:
@@ -144,7 +156,7 @@ class SetupRBACApp(BaseApp):
             self.applyAIServiceRBAC(pipelineNamespace, instanceId, aiserviceInstanceId, bundleDir)
 
         if action == "update":
-            self.applyOptionalUpdateRBAC(pipelineNamespace, bundleDir)
+            self.applyOptionalUpdateRBAC(pipelineNamespace, optionalUpdatePlan)
 
     def setupRBAC(self, argv):
         """
@@ -208,6 +220,12 @@ class SetupRBACApp(BaseApp):
         if action == "upgrade":
             self.printSummary("Manage Foundation install", "included" if manageFoundation else "not required")
 
+        # The optional update RBAC depends on what is installed, so it is worked out and shown before anything is applied
+        optionalUpdatePlan = self.planOptionalUpdateRBAC(bundleDir) if action == "update" else []
+        if action == "update":
+            components = list(dict.fromkeys(optional.component for optional, rendered in optionalUpdatePlan if rendered))
+            self.printSummary("RBAC applied for", ", ".join(components) if components else "none")
+
         statusText = f"Applying RBAC resources for {instanceId}..." if instanceId else "Applying update RBAC resources..."
         successText = f"{action.capitalize()} RBAC is ready for {instanceId}" if instanceId else f"{action.capitalize()} RBAC is ready"
 
@@ -227,6 +245,7 @@ class SetupRBACApp(BaseApp):
                 bundleDir=bundleDir,
                 aiserviceInstanceId=aiserviceInstanceId,
                 manageFoundation=manageFoundation,
+                optionalUpdatePlan=optionalUpdatePlan,
             )
             h.stop_and_persist(symbol=self.successIcon, text=successText)
 

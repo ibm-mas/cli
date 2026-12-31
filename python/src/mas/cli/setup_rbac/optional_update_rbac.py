@@ -43,6 +43,7 @@ class OptionalUpdateManifest:
         namespaces: Namespaces to apply the file to, replacing defaultNamespace.  The file is applied once per namespace.
         onlyNamespaces: When set, only the documents in these namespaces (and cluster-scoped ones) are applied, for a file that
             has documents for more than one dependency namespace and only some of them are installed.
+        component: The name of the dependency this file is for, shown by "mas setup-rbac --action update".
     """
 
     manifest: str
@@ -50,6 +51,7 @@ class OptionalUpdateManifest:
     defaultNamespace: Optional[str] = None
     namespaces: list[str] = field(default_factory=list)
     onlyNamespaces: Optional[list[str]] = None
+    component: str = ""
 
 
 def namespaceExists(dynClient: DynamicClient, name: str) -> bool:
@@ -125,53 +127,69 @@ def detectOptionalUpdateManifests(dynClient: DynamicClient) -> list[OptionalUpda
     # OpenShift Data Foundation / OCS and the Local Storage Operator, only when the operators are installed
     storageNamespaces = _storageNamespaces(dynClient)
     if storageNamespaces:
-        found.append(OptionalUpdateManifest("ocs.yaml", f"OpenShift Data Foundation ({', '.join(storageNamespaces)})", onlyNamespaces=storageNamespaces))
+        found.append(
+            OptionalUpdateManifest("ocs.yaml", f"OpenShift Data Foundation ({', '.join(storageNamespaces)})", onlyNamespaces=storageNamespaces, component="ODF")
+        )
 
     # IBM Db2
     db2Namespaces = _instanceNamespaces(dynClient, "db2u.databases.ibm.com/v1", ["Db2uCluster", "Db2uInstance"])
     if db2Namespaces:
-        found.append(OptionalUpdateManifest("db2u.yaml", f"IBM Db2 ({', '.join(db2Namespaces)})", "db2u", db2Namespaces))
+        found.append(OptionalUpdateManifest("db2u.yaml", f"IBM Db2 ({', '.join(db2Namespaces)})", "db2u", db2Namespaces, component="IBM Db2"))
         # Db2 installed by Common Services, the manifest only applies when that namespace exists
-        found.append(OptionalUpdateManifest("ibm-common-services.yaml", "IBM Common Services (Db2)"))
+        found.append(OptionalUpdateManifest("ibm-common-services.yaml", "IBM Common Services (Db2)", component="IBM Db2"))
 
     # Apache Kafka
     kafkaNamespaces = _instanceNamespaces(dynClient, "kafka.strimzi.io/v1beta2", ["Kafka"])
     if kafkaNamespaces:
-        found.append(OptionalUpdateManifest("kafka.yaml", f"Apache Kafka ({', '.join(kafkaNamespaces)})", "strimzi", kafkaNamespaces))
+        found.append(OptionalUpdateManifest("kafka.yaml", f"Apache Kafka ({', '.join(kafkaNamespaces)})", "strimzi", kafkaNamespaces, component="Apache Kafka"))
 
     # MongoDB Community Edition
     mongoNamespaces = _instanceNamespaces(dynClient, "mongodbcommunity.mongodb.com/v1", ["MongoDBCommunity"])
     if mongoNamespaces:
-        found.append(OptionalUpdateManifest("mongodb.yaml", f"MongoDB Community ({', '.join(mongoNamespaces)})", "mongoce", mongoNamespaces))
+        found.append(
+            OptionalUpdateManifest("mongodb.yaml", f"MongoDB Community ({', '.join(mongoNamespaces)})", "mongoce", mongoNamespaces, component="MongoDB")
+        )
 
     # Grafana Operator v4 is migrated to v5.  v4 is integreatly.org/v1alpha1, v5 is grafana.integreatly.org/v1beta1, so a v5 instance is never found here.
     grafanaNamespaces = _instanceNamespaces(dynClient, "integreatly.org/v1alpha1", ["Grafana"])
     if grafanaNamespaces:
-        found.append(OptionalUpdateManifest("grafana.yaml", f"Grafana Operator v4 ({', '.join(grafanaNamespaces)})", "grafana", grafanaNamespaces))
+        found.append(
+            OptionalUpdateManifest(
+                "grafana.yaml", f"Grafana Operator v4 ({', '.join(grafanaNamespaces)})", "grafana", grafanaNamespaces, component="Grafana v4"
+            )
+        )
 
     # AI Service: the aiservice-migration task moves each tenant out of the AI Service namespace (aiservice-<instance id>) into a
     # namespace of its own, named after the AIServiceTenant CR.  Tenants that are already in their own namespace are not migrated.
     aiServiceNamespaces = _instanceNamespaces(dynClient, "aiservice.ibm.com/v1", ["AIServiceApp"])
     if aiServiceNamespaces:
-        found.append(OptionalUpdateManifest("aiservice.yaml", f"AI Service ({', '.join(aiServiceNamespaces)})", "aiservice-instance", aiServiceNamespaces))
+        found.append(
+            OptionalUpdateManifest(
+                "aiservice.yaml", f"AI Service ({', '.join(aiServiceNamespaces)})", "aiservice-instance", aiServiceNamespaces, component="AI Service"
+            )
+        )
         tenants = sorted(
             tenant["metadata"]["name"]
             for tenant in _instances(dynClient, "aiservice.ibm.com/v1", "AIServiceTenant")
             if tenant["metadata"]["namespace"] in aiServiceNamespaces
         )
         if tenants:
-            found.append(OptionalUpdateManifest("aiservice-tenant.yaml", f"AI Service tenants ({', '.join(tenants)})", "aiservice-tenant", tenants))
+            found.append(
+                OptionalUpdateManifest(
+                    "aiservice-tenant.yaml", f"AI Service tenants ({', '.join(tenants)})", "aiservice-tenant", tenants, component="AI Service"
+                )
+            )
 
     # Cloud Pak for Data is only updated when there is a single instance, in ibm-cpd (the same rules as 'mas update')
     cpds = _instances(dynClient, "cpd.ibm.com/v1", "Ibmcpd")
     if len(cpds) == 1 and cpds[0]["metadata"]["namespace"] == "ibm-cpd":
-        found.append(OptionalUpdateManifest("cp4d.yaml", "IBM Cloud Pak for Data (ibm-cpd)"))
+        found.append(OptionalUpdateManifest("cp4d.yaml", "IBM Cloud Pak for Data (ibm-cpd)", component="Cloud Pak for Data"))
 
     # Open Data Hub or RHOAI v2 is replaced by RHOAI v3
     if _odhInstalled(dynClient):
-        found.append(OptionalUpdateManifest("rhoai.yaml", "Open Data Hub, migrated to Red Hat OpenShift AI"))
+        found.append(OptionalUpdateManifest("rhoai.yaml", "Open Data Hub, migrated to Red Hat OpenShift AI", component="RHOAI/ODH"))
     elif _rhoaiV2Installed(dynClient):
-        found.append(OptionalUpdateManifest("rhoai.yaml", "Red Hat OpenShift AI v2, replaced by v3"))
+        found.append(OptionalUpdateManifest("rhoai.yaml", "Red Hat OpenShift AI v2, replaced by v3", component="RHOAI/ODH"))
 
     return found
 

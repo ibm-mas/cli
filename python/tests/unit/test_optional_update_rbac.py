@@ -390,7 +390,8 @@ def test_apply_optional_update_rbac_applies_a_bundle_per_namespace_and_never_cre
             applied.append((manifest, list(yaml.safe_load_all(f))))
 
     with patch(f"{_PATCH_BASE}.prepareInstallRBAC", side_effect=capture) as prepare:
-        _makeApp(cluster).applyOptionalUpdateRBAC("mas-pipelines", path.join(_PIPELINE_DIR, ".."))
+        app = _makeApp(cluster)
+        app.applyOptionalUpdateRBAC("mas-pipelines", app.planOptionalUpdateRBAC(path.join(_PIPELINE_DIR, "..")))
 
     # ocs.yaml once (only the namespaces that exist), db2u.yaml once for each of the two namespaces
     assert [name for name, _ in applied] == ["ocs.yaml", "db2u.yaml", "db2u.yaml"]
@@ -404,5 +405,31 @@ def test_apply_optional_update_rbac_applies_a_bundle_per_namespace_and_never_cre
 
 def test_apply_optional_update_rbac_does_nothing_without_dependencies():
     with patch(f"{_PATCH_BASE}.prepareInstallRBAC") as prepare:
-        _makeApp(_FakeCluster()).applyOptionalUpdateRBAC("mas-pipelines", path.join(_PIPELINE_DIR, ".."))
+        app = _makeApp(_FakeCluster())
+        app.applyOptionalUpdateRBAC("mas-pipelines", app.planOptionalUpdateRBAC(path.join(_PIPELINE_DIR, "..")))
     prepare.assert_not_called()
+
+
+# --- the component names shown by "mas setup-rbac --action update" -------------------------------------------------------------
+
+
+def test_every_detected_manifest_has_a_component_name():
+    cluster = _FakeCluster(
+        namespaces={"db2u", "strimzi", "mongoce", "ibm-cpd", "openshift-storage"},
+        instances={
+            ("db2u.databases.ibm.com/v1", "Db2uCluster"): [("db2u", {})],
+            ("kafka.strimzi.io/v1beta2", "Kafka"): [("strimzi", {})],
+            ("mongodbcommunity.mongodb.com/v1", "MongoDBCommunity"): [("mongoce", {})],
+            ("integreatly.org/v1alpha1", "Grafana"): [("grafana", {})],
+            ("aiservice.ibm.com/v1", "AIServiceApp"): [("aiservice-a", {})],
+            ("aiservice.ibm.com/v1", "AIServiceTenant"): [("aiservice-a", {})],
+            ("cpd.ibm.com/v1", "Ibmcpd"): [("ibm-cpd", {})],
+            _SUBSCRIPTIONS: [
+                _subscription("openshift-storage", "odf-operator"),
+                _subscription("openshift-operators", "opendatahub-operator"),
+            ],
+        },
+    )
+    detected = detectOptionalUpdateManifests(cluster)
+    assert {m.manifest for m in detected} == set(_OPTIONAL_MANIFESTS)
+    assert all(m.component for m in detected)

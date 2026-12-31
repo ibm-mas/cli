@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from mas.cli.setup_rbac.app import SetupRBACApp
+from mas.cli.setup_rbac.optional_update_rbac import OptionalUpdateManifest
 
 
 def _make_setup_rbac_app() -> SetupRBACApp:
@@ -53,6 +54,40 @@ def test_setup_rbac_update_does_not_require_instance_id():
     assert call_kwargs["namespace"] == "mas-pipelines"
     assert call_kwargs["instanceId"] == ""
     assert call_kwargs["apps"] is None
+
+
+def _summary_for_update(plan):
+    """The 'RBAC applied for' value that mas setup-rbac --action update shows for an optional RBAC plan."""
+    app = _make_setup_rbac_app()
+    app.planOptionalUpdateRBAC = MagicMock(return_value=plan)
+    app.applyOptionalUpdateRBAC = MagicMock()
+
+    with patch(f"{_PATCH_BASE}.prepareInstallRBAC"), patch(f"{_PATCH_BASE}.path.isfile", return_value=True), patch(f"{_PATCH_BASE}.Halo"):
+        app.setupRBAC(["--action", "update", "--no-confirm"])
+
+    return [call.args[1] for call in app.printSummary.call_args_list if call.args[0] == "RBAC applied for"], app
+
+
+def test_setup_rbac_update_shows_each_component_once_for_the_optional_rbac_it_applies():
+    """Db2 is applied through two manifests and in two namespaces, but is shown once."""
+    plan = [
+        (OptionalUpdateManifest("db2u.yaml", "IBM Db2 (db2u, other)", component="IBM Db2"), ["a", "b"]),
+        (OptionalUpdateManifest("ibm-common-services.yaml", "IBM Common Services (Db2)", component="IBM Db2"), ["c"]),
+        (OptionalUpdateManifest("kafka.yaml", "Apache Kafka (strimzi)", component="Apache Kafka"), ["d"]),
+        (OptionalUpdateManifest("mongodb.yaml", "MongoDB Community (mongoce)", component="MongoDB"), []),
+    ]
+
+    shown, app = _summary_for_update(plan)
+
+    # MongoDB is found but nothing in its manifest can be applied, so it is not shown
+    assert shown == ["IBM Db2, Apache Kafka"]
+    app.applyOptionalUpdateRBAC.assert_called_once_with("mas-pipelines", plan)
+
+
+def test_setup_rbac_update_says_none_when_there_is_no_optional_rbac():
+    shown, _ = _summary_for_update([])
+
+    assert shown == ["none"]
 
 
 @pytest.mark.parametrize("action", ["install", "upgrade", "uninstall"])
