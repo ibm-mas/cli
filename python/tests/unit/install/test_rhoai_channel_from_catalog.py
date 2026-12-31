@@ -13,7 +13,7 @@
 Unit tests for AiSettingsMixin.setRhoaiChannelFromCatalog.
 
   GIVEN a catalog with aiservice_platform: rhoai-v3 (November 2026 catalog onwards)
-  THEN the RHOAI channel is set to stable-3.x
+  THEN the RHOAI channel is set to stable-3.5
 
   GIVEN a catalog without aiservice_platform (before the November 2026 catalog)
   THEN the RHOAI channel is set to stable (RHOAI v2)
@@ -37,7 +37,7 @@ class TestSetRhoaiChannelFromCatalog:
     def test_rhoai_v3_platform_uses_stable_3x(self):
         app = _make_app(InstallApp, {"aiservice_platform": "rhoai-v3"})
         app.setRhoaiChannelFromCatalog()
-        assert app.getParam("rhoai_channel") == "stable-3.x"
+        assert app.getParam("rhoai_channel") == "stable-3.5"
 
     def test_missing_platform_uses_stable_for_rhoai_v2(self):
         app = _make_app(InstallApp, {"aiservice_version": {"9.1.x": "9.1.0"}})
@@ -62,7 +62,7 @@ class TestSetRhoaiChannelFromCatalog:
     def test_standalone_aiservice_install_uses_same_logic(self):
         app = _make_app(AiServiceInstallApp, {"aiservice_platform": "rhoai-v3"})
         app.setRhoaiChannelFromCatalog()
-        assert app.getParam("rhoai_channel") == "stable-3.x"
+        assert app.getParam("rhoai_channel") == "stable-3.5"
 
     def test_process_catalog_choice_sets_channel(self):
         app = _make_app(
@@ -76,4 +76,4 @@ class TestSetRhoaiChannelFromCatalog:
         )
         app.params["mas_catalog_version"] = "v9-261105-amd64"
         app.processCatalogChoice()
-        assert app.getParam("rhoai_channel") == "stable-3.x"
+        assert app.getParam("rhoai_channel") == "stable-3.5"

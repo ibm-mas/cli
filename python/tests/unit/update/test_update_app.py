@@ -255,7 +255,7 @@ class TestRhoaiChannelForCatalog:
     def test_rhoai_v3_catalog_uses_stable_3x(self):
         from mas.cli.install.settings.aiSettings import getRhoaiChannelForCatalog
 
-        assert getRhoaiChannelForCatalog({"aiservice_platform": "rhoai-v3"}) == "stable-3.x"
+        assert getRhoaiChannelForCatalog({"aiservice_platform": "rhoai-v3"}) == "stable-3.5"
 
     def test_catalog_without_platform_uses_stable_for_rhoai_v2(self):
         from mas.cli.install.settings.aiSettings import getRhoaiChannelForCatalog

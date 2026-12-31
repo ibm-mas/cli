@@ -20,14 +20,14 @@ logger = logging.getLogger(__name__)
 # Catalogs that predate the aiservice_platform key (before the November 2026 catalog) install RHOAI v2.
 RHOAI_V2_CHANNEL = "stable"
 RHOAI_CHANNEL_BY_PLATFORM = {
-    "rhoai-v3": "stable-3.x",
+    "rhoai-v3": "stable-3.5",
 }
 
 
 def getRhoaiChannelForCatalog(catalog: Dict[str, Any] | None) -> str | None:
     """
     Return the RHOAI subscription channel for the given catalog based on its aiservice_platform:
-      - aiservice_platform: rhoai-v3  -> stable-3.x
+      - aiservice_platform: rhoai-v3  -> stable-3.5
       - no aiservice_platform (catalogs before November 2026) -> stable (RHOAI v2)
 
     Returns None if there is no catalog or the platform is not recognised, in which case the
