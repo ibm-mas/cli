@@ -845,9 +845,8 @@ if __name__ == "__main__":
 
     # Check pre-reqs for Slack integration
     # -------------------------------------------------------------------------
-    SLACK_TOKEN = os.getenv("SLACK_TOKEN")
-    if SLACK_TOKEN is None or SLACK_TOKEN == "":
-        print("SLACK_TOKEN is not set")
+    if not (os.getenv("SLACK_TOKEN") or os.getenv("IBM_SECRETS_MANAGER_INSTANCE_ID")):
+        print("Neither SLACK_TOKEN nor IBM_SECRETS_MANAGER_INSTANCE_ID is set")
         sys.exit(0)
 
     if setFinished.lower() == "false":
