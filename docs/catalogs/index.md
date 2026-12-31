@@ -155,17 +155,9 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
       </thead>
       <tbody>
       <tr>
-          <td style="font-style: italic">v9-261224</td>
-          <td style="font-style: italic">TBD</td>
-          <td style="font-style: italic">TBD</td>
-          <td style="font-style: italic">TBD</td>
-          <td style="font-style: italic">TBD</td>
-          <td style="font-style: italic">N/A</td>
-        </tr>
-      <tr>
           <td><span style="font-weight: bold">v9-261231</span><br/><a href="v9-261231-amd64/">amd64</a> | <a href="v9-261231-s390x/">s390x</a> | <a href="v9-261231-ppc64le/">ppc64le</a></td>
-          <td>:::mas-catalog-mas-core-versions v9-261217-amd64</td>
-          <td><span style="font-weight: bold">4.18 - 4.22</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
+          <td>:::mas-catalog-mas-core-versions v9-261231-amd64</td>
+          <td><span style="font-weight: bold">4.18, 4.20, 4.21, 4.22</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
           <td>5.4.0</td>
           <td>7.0 - 8.0</td>
           <td>latest</td>
@@ -176,7 +168,7 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
           <td><span style="font-weight: bold">4.18 - 4.22</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
           <td>5.4.0</td>
           <td>7.0 - 8.0</td>
-          <td>latest</td>
+          <td>24.3.0</td>
       </tr>
       <tr>
           <td><span style="font-weight: bold">v9-261207</span><br/><a href="v9-261207-amd64/">amd64</a> | <a href="v9-261207-s390x/">s390x</a> | <a href="v9-261207-ppc64le/">ppc64le</a></td>
@@ -184,7 +176,7 @@ For more details refer to the [OCP lifecycle policy](https://access.redhat.com/s
           <td><span style="font-weight: bold">4.18 - 4.22</span><br/><a href="https://access.redhat.com/support/policy/updates/openshift" target="_blank">EOS Aug 3, 2027 ↗</a></td>
           <td>5.4.0</td>
           <td>7.0 - 8.0</td>
-          <td>latest</td>
+          <td>24.0.0</td>
       </tr>
         <tr>
           <td><span style="font-weight: bold">v9-261105</span><br/><a href="v9-261105-amd64/">amd64</a> | <a href="v9-261105-s390x/">s390x</a> | <a href="v9-261105-ppc64le/">ppc64le</a></td>
