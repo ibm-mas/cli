@@ -119,6 +119,10 @@ def buildUpdateReview(appInstance: Any) -> str:
         "",
         _row("Approval Mode", appInstance.olmApprovalSummary()),
         "",
+        "## Pipeline Service Account",
+        "",
+        _row("Service Account", appInstance.params.get("service_account_name") or "pipeline (default)"),
+        "",
     ]
     return "\n".join(lines)
 
@@ -246,6 +250,7 @@ def buildUpdateWorkflow(appInstance: Any) -> WorkflowDefinition:
             WorkflowSummaryItem(label="IBM Cloud Pak for Data", param="cp4d_update"),
             WorkflowSummaryItem(label="Grafana v4 Operator", param="grafana_v5_upgrade"),
             WorkflowSummaryItem(label="Open Data Hub (ODH)", param="odh_to_rhoai_migration"),
+            WorkflowSummaryItem(label="Pipeline Service Account", param="service_account_name"),
         ],
     )
 

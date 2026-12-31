@@ -81,6 +81,7 @@ UPDATE_COMMAND_ARGS = [
     CommandArg(dest="olm_approval_timeout"),
     CommandArg(dest="dev_mode", const=True, when=_attrTruthy("devMode")),
     CommandArg(dest="skip_pre_check", const=True, when=paramIsTrue("skip_pre_check")),
+    CommandArg(dest="service_account_name"),
     # Footer
     # -----------------------------------------------------------------------------
     CommandArg(dest="no_confirm", const=True, required=True),

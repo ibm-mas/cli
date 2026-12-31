@@ -1,0 +1,20 @@
+resources:
+  # Namespaces
+  - namespaces.yaml
+  # Update User
+  - user/clusterrole.yaml
+  - user/mas-pipelines.yaml
+  - user/openshift-console.yaml
+  - user/openshift-marketplace.yaml
+  - user/openshift-operators.yaml
+  - user/openshift-pipelines.yaml
+  - user/serviceaccount.yaml
+  # Update Pipeline RBAC
+  - pipeline/clusterrole.yaml
+  - pipeline/mas-pipelines.yaml
+  - pipeline/openshift-config.yaml
+  - pipeline/openshift-ingress.yaml
+  - pipeline/openshift-ingress-operator.yaml
+  - pipeline/openshift-marketplace.yaml
+  - pipeline/serviceaccount.yaml
+  # "mas setup-rbac --action update" detects what is installed and applies the matching ones.

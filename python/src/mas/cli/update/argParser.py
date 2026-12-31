@@ -197,6 +197,12 @@ otherArgGroup.add_argument(
     type=int,
 )
 otherArgGroup.add_argument(
+    "--service-account",
+    dest="service_account_name",
+    required=False,
+    help="Custom service account for the update pipeline (disables default 'pipeline' service account RBAC creation)",
+)
+otherArgGroup.add_argument(
     "-h",
     "--help",
     action="help",

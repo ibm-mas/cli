@@ -18,7 +18,7 @@ import yaml
 from halo import Halo
 from prompt_toolkit import print_formatted_text, HTML
 
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError, UnauthorizedError, ApiException
 
 from ..cli import BaseApp
 from ..common.olmApprovals import OlmApprovalDetectionMixin, resolveOlmApprovalTimeout
@@ -84,6 +84,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
         "slack_channel",
         "image_pull_policy",
         "olm_approval_timeout",
+        "service_account_name",
     }
 
     def __init__(self) -> None:
@@ -151,6 +152,7 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             "dev_mode",
             "cpd_product_version",
             "image_pull_policy",
+            "service_account_name",
             # Dev Mode
             "artifactory_username",
             "artifactory_token",
@@ -231,6 +233,9 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
 
         self.checkRoutingModeForUpdate()
 
+        # Validate that any custom pipeline service account exists
+        self.validateServiceAccount()
+
         # Detect the aggregate OLM install plan approval mode over the whole
         # cluster (the update's blast radius) and pass the effective mode to
         # the PipelineRun so the approval gates behave consistently with the
@@ -301,6 +306,9 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
         self.printSummary("Approval Mode", self.olmApprovalSummary())
         if self.getParam("olm_approval_timeout") != "":
             self.printSummary("Approval Timeout (seconds)", self.getParam("olm_approval_timeout"))
+
+        self.printH2("Pipeline Service Account")
+        self.printSummary("Service Account", self.getParam("service_account_name") or "pipeline (default)")
 
         if not self.noConfirm:
             print()
@@ -747,6 +755,11 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             DetectResult: Message describes the detected MongoDB state.  ok=False
                 only when a version downgrade would be required.
         """
+        # An update must never run the MongoDB install path unless it is a major version update.
+        # If this is left blank the pipeline sends an empty value, which the mongodb role treats as "install".
+        # Set it first so that it is also set when we return early below.
+        self.setParam("mongodb_action", "none")
+
         # TODO: Replace this with a lookup to just use whatever is already set up
         # because we should not be changing the scale of the mongodb cluster during
         # and update
@@ -1603,6 +1616,33 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
                     "After applying the patch, re-run the update."
                 )
 
+    def validateServiceAccount(self) -> None:
+        """Verify that the custom pipeline service account (``--service-account``) exists.
+
+        Does nothing when no custom service account was requested. The account must live in
+        the mas-pipelines namespace, which is where ``mas setup-rbac --action update``
+        creates it; without it the PipelineRun cannot start, so a missing account is reported
+        now rather than after the update has been submitted.
+
+        Only a definite "not found" is fatal. Under minimal RBAC the user running the update
+        may not be allowed to read service accounts, in which case the check cannot be made
+        and is skipped (the lookup failure is logged at debug level).
+        """
+        serviceAccount = self.getParam("service_account_name")
+        if not serviceAccount:
+            return
+
+        namespace = "mas-pipelines"
+        try:
+            self.dynamicClient.resources.get(api_version="v1", kind="ServiceAccount").get(name=serviceAccount, namespace=namespace)
+        except (NotFoundError, ResourceNotFoundError):
+            self.fatalError(
+                f"Service account '{serviceAccount}' was not found in namespace '{namespace}'. "
+                f"Create it with 'mas setup-rbac --action update', or run without --service-account to use the default 'pipeline' service account"
+            )
+        except (UnauthorizedError, ApiException) as e:
+            logger.debug(f"Unable to verify service account '{serviceAccount}' in namespace '{namespace}': {e}")
+
     # ------------------------------------------------------------------
     # Pipeline launch (shared by both paths)
     # ------------------------------------------------------------------
@@ -1626,7 +1666,10 @@ class UpdateApp(BaseApp, updateArgBuilderMixin, AdditionalConfigsMixin, OlmAppro
             tuple[bool, str]: (success, detail_message)
         """
         createNamespace(self.dynamicClient, namespace)
-        preparePipelinesNamespace(dynClient=self.dynamicClient)
+        preparePipelinesNamespace(
+            dynClient=self.dynamicClient,
+            configureRBAC=(self.getParam("service_account_name") == ""),
+        )
         prepareUpdateSecrets(
             dynClient=self.dynamicClient,
             slack_token=self.getParam("slack_token"),
