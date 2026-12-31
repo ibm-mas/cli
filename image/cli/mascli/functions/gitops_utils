@@ -995,9 +995,9 @@ function git_push_branch_with_retry() {
 
 
 
-# One attempt at pushing a branch to the secondary (mirror) repo, run by git_retry_run from mirror_push_to_secondary_remote.
-# Renews the GitHub App token (cached, see github_app_get_token) when the App is used, then pulls (rebase) the branch
-# if it exists on the mirror and pushes it, see git_push_branch_attempt.
+# One attempt at pushing a branch to the mirror repo, run by git_retry_run from mirror_push_to_secondary_remote.
+# The mirror is a copy of the primary, so the branch is force pushed. It is never fetched or rebased: git skips commits it
+# finds already applied by diff, which can drop a file that was deleted and re-added. Mirror-only commits are overwritten.
 # usage: mirror_push_attempt LOCAL_REPO_DIR BRANCH MIRROR_URL USE_APP HOST ORG REPO PAT_AUTH_URL
 function mirror_push_attempt() {
   local REPO_DIR="$1"
@@ -1021,7 +1021,10 @@ function mirror_push_attempt() {
   else
     echo "$(logts) mirror: pushing with GHC_GITHUB_PAT (GHC_GITHUB_APP_ID/GHC_GITHUB_APP_PRIVATE_KEY not set) to ${URL}"
   fi
-  git_push_branch_attempt "${REPO_DIR}" "${BRANCH}" "${AUTH_URL}" "${URL}"
+  echo ""
+  echo "$(logts) git push --force ${URL} ${BRANCH}"
+  echo "-------------------------------------------------"
+  git_retry_exec git_noprompt -C "${REPO_DIR}" push --force "${AUTH_URL}" "refs/heads/${BRANCH}:refs/heads/${BRANCH}"
 }
 
 # Mirrors a branch that was just pushed to the primary GitOps repo to a second GitHub instance repo.
@@ -1072,10 +1075,6 @@ function mirror_push_to_secondary_remote() {
   fi
   local mirror_rc=1
 
-  # Remember where the primary push left the clone so it can be restored after mirroring
-  local ORIG_HEAD
-  ORIG_HEAD=$(git -C "${MIRROR_REPO_DIR}" rev-parse HEAD)
-
   # Same retry policy as the primary push (git_retry_run): exponential backoff for transient errors, fetch and
   # rebase again when the mirror is ahead (never --force), no retry for permanent errors.
   # A GitHub App token is renewed on every attempt inside mirror_push_attempt
@@ -1085,9 +1084,6 @@ function mirror_push_to_secondary_remote() {
   if [[ ${mirror_rc} -eq 0 ]]; then
     echo "$(logts) mirror: pushed ${MIRROR_BRANCH} to ${MIRROR_URL}"
   fi
-
-  # Restore the clone to the commit the primary push left it on
-  git -C "${MIRROR_REPO_DIR}" reset --hard "${ORIG_HEAD}" > /dev/null 2>&1
 
   if [[ ${mirror_rc} -ne 0 ]]; then
     echo "$(logts) WARNING: mirror: failed to push ${MIRROR_BRANCH} to ${MIRROR_URL} (rc: ${mirror_rc}), continuing"
