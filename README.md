@@ -116,6 +116,7 @@ minimum AI Service version per RHOAI major in the catalog registry (alongside
 the other `*_default` fields) and fail fast on unsupported pairings.
 
 
+
 Want to contribute to MAS Command Line Interface?
 --------------------------------------------------------------------------------
 We welcome every Maximo Application Suite users, developers and enthusiasts to contribute to the MAS Command Line Interface while fixing code issues and implementing new automated functionalities.
