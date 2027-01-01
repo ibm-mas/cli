@@ -126,6 +126,8 @@ mas setup-rbac --mas-instance-id {{mas_instance_id}} --action upgrade
 
 When upgrading an existing MAS 9.0.x instance where Manage is not installed, `mas setup-rbac --action upgrade` automatically detects this and applies the additional Manage Foundation RBAC required during the upgrade path.
 
+If the cluster also has IBM Cloud File storage classes (`ibmc-file*` or `ibmc-vpc-file*`, so only on IBM Cloud Red Hat OpenShift), Db2 needs the `ibm-registry` secret and the `norootsquash` DaemonSet in `kube-system`. In that case `mas setup-rbac` also applies the Db2 norootsquash RBAC, which can create secrets and DaemonSets in `kube-system` but can only read and change those two objects. Creating an object cannot be limited to a name in Kubernetes, so the `create` permission applies to every secret and DaemonSet name in `kube-system`.
+
 After RBAC is prepared, log in as the upgrade user service account and run `mas upgrade`:
 
 ```bash
@@ -186,7 +188,7 @@ Namespaces that do not exist are skipped. The options can be combined and the co
 The permissions are scoped to a single MAS instance, which is the purpose of minimal RBAC. `mas setup-rbac` does not support a list of instance IDs for must-gather, so run it once per instance, or use a cluster administrator account to collect all the instances of a cluster. Always pass `--mas-instance-ids` when running `mas must-gather` with this service account.
 
 - **Always:** read only access to the core, application and pipelines namespaces of the instance, including `pods/exec` for the network tests and the reconcile logs, and to `openshift-marketplace`.
-- **Cluster wide, read only:** namespaces, nodes, the pods and events used to describe each node, CRDs, OLM package manifests, cluster RBAC, mirror and machine configuration (the latter two only for airgapped clusters), and the dependency resources used to discover the namespaces to collect (Db2, Kafka, MongoDB, Grafana, cert-manager, SLS, Cloud Pak for Data, Red Hat OpenShift AI, Service Mesh, AI Service).
+- **Cluster wide, read only:** namespaces, nodes, CRDs, OLM package manifests, cluster RBAC, mirror and machine configuration (the latter two only for airgapped clusters), and the dependency resources used to discover the namespaces to collect (Db2, Kafka, MongoDB, Grafana, cert-manager, SLS, Cloud Pak for Data, Red Hat OpenShift AI, Service Mesh, AI Service). Pods are not readable outside the namespaces listed here.
 - **`--include-dependencies`:** the default namespaces of SLS (`ibm-sls` and `sls-{{mas_instance_id}}`), Db2 (`db2u`), MongoDB (`mongoce`), Kafka (`strimzi`, `amq-streams`), Grafana (`grafana5`), cert-manager, Cloud Pak for Data, Red Hat OpenShift AI and `mas-pipelines`. The dependencies are shared by every MAS instance of the cluster, so the account can read all the pods, logs and secrets of these namespaces. Only the SLS namespaces allow `pods/exec`.
 - **`--aiservice-instance-id`:** the `aiservice-<id>` and `aiservice-<id>-pipelines` namespaces.
 - **`--extra-namespaces`:** the same read only access as the dependencies, without `pods/exec`, in each namespace you list.
@@ -194,7 +196,7 @@ The permissions are scoped to a single MAS instance, which is the purpose of min
 Limits to be aware of:
 
 - The account can read secrets, including their data. `mas must-gather` removes the data from what it writes, but the account itself can read it.
-- Node descriptions need to list the pods and events of all namespaces.
+- Node descriptions do not list the pods scheduled on the node or the events of the node, because that needs read access to the pods and events of every namespace of the cluster.
 - The Service Mesh namespaces that hold Istio Gateways and VirtualServices are found at run time, so only those custom resources are collected unless you list the namespaces with `--extra-namespaces`.
 - Permissions that are not granted never stop `mas must-gather`: the affected resources are skipped and a warning is logged.
 

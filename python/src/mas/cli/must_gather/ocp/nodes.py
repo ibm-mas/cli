@@ -16,6 +16,7 @@ from typing import List, Tuple, cast
 from datetime import datetime
 from kubernetes import client
 from kubernetes.client.models import V1Lease
+from kubernetes.client.rest import ApiException
 from mas.cli.must_gather.common.resources import collectResources
 from mas.cli.must_gather.common.thread_safe_client import createThreadLocalDynamicClient
 
@@ -279,7 +280,7 @@ def describeNode(node, v1Api: client.CoreV1Api, coordinationV1Api: client.Coordi
                 lines.append(f"| {resource} | 0 (0%) | 0 (0%) |\n")
 
     except Exception as e:
-        lines.append(f"\n*Failed to retrieve pod information: {e}*\n")
+        lines.append(f"\n*Failed to retrieve pod information: {_failureReason(e, 'pods')}*\n")
 
     # Events
     lines.append("\n## Events\n")
@@ -307,9 +308,16 @@ def describeNode(node, v1Api: client.CoreV1Api, coordinationV1Api: client.Coordi
             lines.append("\n*No events*\n")
 
     except Exception as e:
-        lines.append(f"\n*Failed to retrieve events: {e}*\n")
+        lines.append(f"\n*Failed to retrieve events: {_failureReason(e, 'events')}*\n")
 
     return "".join(lines)
+
+
+def _failureReason(error: Exception, resource: str) -> str:
+    """Explain a failure to list a resource in all namespaces. A 403 is expected when running with the minimal RBAC of 'mas setup-rbac'."""
+    if isinstance(error, ApiException) and error.status == 403:
+        return f"not permitted to list {resource} in all namespaces"
+    return str(error)
 
 
 def _extractRoles(node) -> str:

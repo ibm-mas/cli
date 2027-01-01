@@ -19,24 +19,40 @@ metadata:
   name: mas:{{ mas_instance_id }}:upgrade-pipeline:kube-system
   namespace: kube-system
 rules:
-  # The db2 role (setup_norootsquash.yml) creates the ibm-registry pull secret in kube-system
+  # The db2 role (setup_norootsquash.yml) creates the ibm-registry pull secret in kube-system.
+  # Kubernetes cannot limit "create" to a resource name (the name is not known to the API server when the request is
+  # authorized), so "create" is granted on secrets in kube-system. Everything that acts on an existing object is limited to ibm-registry.
   - apiGroups:
       - ""
     resources:
       - secrets
     verbs:
-      - get
       - create
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    resourceNames:
+      - ibm-registry
+    verbs:
+      - get
       - patch
       - update
 
-  # The db2 role creates the norootsquash DaemonSet and waits for it to be ready on all nodes
+  # The db2 role creates the norootsquash DaemonSet and waits for it to be ready on all nodes. The same limit on "create" applies.
   - apiGroups:
       - apps
     resources:
       - daemonsets
     verbs:
-      - get
       - create
+  - apiGroups:
+      - apps
+    resources:
+      - daemonsets
+    resourceNames:
+      - norootsquash
+    verbs:
+      - get
       - patch
       - update

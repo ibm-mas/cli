@@ -18,6 +18,7 @@ from halo import Halo
 from ..cli import BaseApp
 from .argParser import setupRBACArgParser
 from mas.devops.mas import getInstalledApps, getMasChannel
+from mas.devops.ocp import getStorageClasses
 from mas.devops.tekton import prepareInstallRBAC
 
 logger = logging.getLogger(__name__)
@@ -87,6 +88,28 @@ class SetupRBACApp(BaseApp):
                 installRBACDir=manageFoundationDir,
             )
 
+    def _requiresDb2NoRootSquash(self, action: str, manageFoundation: bool) -> bool:
+        """
+        Check if the Db2 norootsquash RBAC is required.
+
+        The db2 role only sets up norootsquash when Db2 uses IBM Cloud File storage (ibmc-file or ibmc-vpc-file storage classes,
+        so only on ROKS), and the only upgrade that installs Db2 is the Manage Foundation install.
+        """
+        if action != "upgrade" or not manageFoundation:
+            return False
+        return any("ibmc-file" in sc.metadata.name or "ibmc-vpc-file" in sc.metadata.name for sc in getStorageClasses(self.dynamicClient))
+
+    def applyDb2NoRootSquashRBAC(self, pipelineNamespace: str, instanceId: str, bundleDir: str) -> None:
+        """Apply supplemental Db2 norootsquash RBAC bundle, needed on ROKS clusters with IBM Cloud File storage."""
+        db2NoRootSquashDir = path.join(bundleDir, "db2-norootsquash")
+        if path.isdir(db2NoRootSquashDir):
+            prepareInstallRBAC(
+                dynClient=self.dynamicClient,
+                namespace=pipelineNamespace,
+                instanceId=instanceId,
+                installRBACDir=db2NoRootSquashDir,
+            )
+
     def applyAIServiceRBAC(self, pipelineNamespace: str, instanceId: str, aiserviceInstanceId: str, rbacDir: str, action: str = "install") -> None:
         """
         Apply the optional AI Service RBAC: pipeline/aiservice.yaml when AI Service is configured with 'mas install',
@@ -153,10 +176,14 @@ class SetupRBACApp(BaseApp):
         manageFoundation: bool,
         includeDependencies: bool = False,
         extraNamespaces: list[str] | None = None,
+        db2NoRootSquash: bool = False,
     ) -> None:
         """Apply any action-specific supplemental RBAC bundles."""
         if action == "upgrade" and manageFoundation:
             self.applyManageFoundationRBAC(pipelineNamespace, instanceId, bundleDir)
+
+        if action == "upgrade" and db2NoRootSquash:
+            self.applyDb2NoRootSquashRBAC(pipelineNamespace, instanceId, bundleDir)
 
         if action in ("install", "must-gather") and aiserviceInstanceId:
             self.applyAIServiceRBAC(pipelineNamespace, instanceId, aiserviceInstanceId, bundleDir, action)
@@ -179,13 +206,19 @@ class SetupRBACApp(BaseApp):
         manageFoundation: bool,
         includeDependencies: bool = False,
         extraNamespaces: list[str] | None = None,
+        db2NoRootSquash: bool = False,
     ) -> None:
         """Print what is about to be applied."""
         self.printH1(f"Create RBAC resources for MAS {action}")
+        # must-gather only runs as the user, it has no pipeline and so no pipeline service account
+        if action == "must-gather":
+            serviceAccounts = f"the fine-grained service account used to run 'mas {action}'"
+        else:
+            serviceAccounts = f"the fine-grained service accounts used to run 'mas {action}' and the {action} pipeline"
         self.printDescription(
             [
                 f"This will apply the minimal {action} RBAC bundle for the target MAS instance.",
-                f"The bundle creates the fine-grained service accounts used to run 'mas {action}' and the {action} pipeline.",
+                f"The bundle creates {serviceAccounts}.",
             ]
         )
         self.printSummary("Action", action)
@@ -199,6 +232,7 @@ class SetupRBACApp(BaseApp):
         self.printSummary("Applications", ",".join(apps) if apps is not None else "all")
         if action == "upgrade":
             self.printSummary("Manage Foundation install", "included" if manageFoundation else "not required")
+            self.printSummary("Db2 norootsquash (IBM Cloud File storage)", "included" if db2NoRootSquash else "not required")
         if action == "must-gather":
             self.printSummary("Dependency namespaces", "included" if includeDependencies else "not included")
             if extraNamespaces:
@@ -260,12 +294,23 @@ class SetupRBACApp(BaseApp):
 
         apps = self._resolveTargetApps(action, instanceId)
         manageFoundation = self._requiresManageFoundation(action, instanceId, apps)
+        db2NoRootSquash = self._requiresDb2NoRootSquash(action, manageFoundation)
 
         includeDependencies = self.args.include_dependencies
         extraNamespaces = self._extraNamespaces()
 
         self._printSummary(
-            action, instanceId, aiserviceInstanceId, pipelineNamespace, userSA, pipelineSA, apps, manageFoundation, includeDependencies, extraNamespaces
+            action,
+            instanceId,
+            aiserviceInstanceId,
+            pipelineNamespace,
+            userSA,
+            pipelineSA,
+            apps,
+            manageFoundation,
+            includeDependencies,
+            extraNamespaces,
+            db2NoRootSquash,
         )
 
         with Halo(text=f"Applying RBAC resources for {instanceId}...", spinner=self.spinner) as h:
@@ -286,6 +331,7 @@ class SetupRBACApp(BaseApp):
                 manageFoundation=manageFoundation,
                 includeDependencies=includeDependencies,
                 extraNamespaces=extraNamespaces,
+                db2NoRootSquash=db2NoRootSquash,
             )
             h.stop_and_persist(symbol=self.successIcon, text=f"{action.capitalize()} RBAC is ready for {instanceId}")
 

@@ -20,7 +20,7 @@ from mas.cli.setup_rbac import app as setupRbacModule
 from mas.cli.setup_rbac.app import SetupRBACApp
 
 
-def makeBundle(root, withAIService=False, withManageFoundation=False) -> str:
+def makeBundle(root, withAIService=False, withManageFoundation=False, withDb2NoRootSquash=False) -> str:
     """Create a minimal RBAC bundle below root and return its path."""
     root.mkdir(parents=True)
     (root / "kustomization.yaml").write_text("resources: []\n")
@@ -29,6 +29,8 @@ def makeBundle(root, withAIService=False, withManageFoundation=False) -> str:
         (root / "pipeline" / "aiservice.yaml").write_text("name: {{ aiservice_instance_id }}\n")
     if withManageFoundation:
         (root / "manage-foundation").mkdir()
+    if withDb2NoRootSquash:
+        (root / "db2-norootsquash").mkdir()
     return str(root)
 
 
@@ -47,6 +49,7 @@ def app(monkeypatch):
     monkeypatch.setattr(setupRbacModule, "prepareInstallRBAC", MagicMock())
     monkeypatch.setattr(setupRbacModule, "getInstalledApps", MagicMock(return_value=["manage"]))
     monkeypatch.setattr(setupRbacModule, "getMasChannel", MagicMock(return_value="9.1.x"))
+    monkeypatch.setattr(setupRbacModule, "getStorageClasses", MagicMock(return_value=[]))
     return instance
 
 
@@ -135,7 +138,7 @@ def test_upgrade_from_90x_without_manage_applies_manage_foundation(app, tmp_path
 
     run(app, bundleDir, "-i", "inst1", "--action", "upgrade")
 
-    assert applied == [bundleDir, f"{bundleDir}/manage-foundation"]
+    assert applied == [bundleDir, os.path.join(bundleDir, "manage-foundation")]
 
 
 def test_upgrade_from_90x_with_manage_does_not_apply_manage_foundation(app, tmp_path):
@@ -146,6 +149,53 @@ def test_upgrade_from_90x_with_manage_does_not_apply_manage_foundation(app, tmp_
     run(app, bundleDir, "-i", "inst1", "--action", "upgrade")
 
     assert setupRbacModule.prepareInstallRBAC.call_count == 1
+
+
+def makeStorageClass(name):
+    """Create a mock StorageClass resource."""
+    storageClass = MagicMock()
+    storageClass.metadata.name = name
+    return storageClass
+
+
+@pytest.mark.parametrize("storageClass", ["ibmc-file-gold-gid", "ibmc-vpc-file-min-iops"])
+def test_upgrade_from_90x_with_ibm_cloud_file_storage_applies_db2_norootsquash(app, tmp_path, storageClass):
+    """GIVEN Manage Foundation is installed on IBM Cloud File storage WHEN upgrading THEN the db2-norootsquash bundle is also applied."""
+    bundleDir = makeBundle(tmp_path / "upgrade", withManageFoundation=True, withDb2NoRootSquash=True)
+    setupRbacModule.getMasChannel.return_value = "9.0.x"
+    setupRbacModule.getInstalledApps.return_value = ["iot"]
+    setupRbacModule.getStorageClasses.return_value = [makeStorageClass("thin"), makeStorageClass(storageClass)]
+    applied = []
+    setupRbacModule.prepareInstallRBAC.side_effect = lambda **kw: applied.append(kw["installRBACDir"])
+
+    run(app, bundleDir, "-i", "inst1", "--action", "upgrade")
+
+    assert applied == [bundleDir, os.path.join(bundleDir, "manage-foundation"), os.path.join(bundleDir, "db2-norootsquash")]
+
+
+def test_upgrade_from_90x_without_ibm_cloud_file_storage_does_not_apply_db2_norootsquash(app, tmp_path):
+    """GIVEN Manage Foundation is installed on a cluster without IBM Cloud File storage WHEN upgrading THEN db2-norootsquash is not applied."""
+    bundleDir = makeBundle(tmp_path / "upgrade", withManageFoundation=True, withDb2NoRootSquash=True)
+    setupRbacModule.getMasChannel.return_value = "9.0.x"
+    setupRbacModule.getInstalledApps.return_value = ["iot"]
+    setupRbacModule.getStorageClasses.return_value = [makeStorageClass("thin"), makeStorageClass("ocs-storagecluster-cephfs")]
+    applied = []
+    setupRbacModule.prepareInstallRBAC.side_effect = lambda **kw: applied.append(kw["installRBACDir"])
+
+    run(app, bundleDir, "-i", "inst1", "--action", "upgrade")
+
+    assert applied == [bundleDir, os.path.join(bundleDir, "manage-foundation")]
+
+
+def test_upgrade_without_manage_foundation_does_not_apply_db2_norootsquash(app, tmp_path):
+    """GIVEN IBM Cloud File storage but no Manage Foundation install WHEN upgrading THEN db2-norootsquash is not applied."""
+    bundleDir = makeBundle(tmp_path / "upgrade", withManageFoundation=True, withDb2NoRootSquash=True)
+    setupRbacModule.getStorageClasses.return_value = [makeStorageClass("ibmc-file-gold-gid")]
+
+    run(app, bundleDir, "-i", "inst1", "--action", "upgrade")
+
+    assert setupRbacModule.prepareInstallRBAC.call_count == 1
+    setupRbacModule.getStorageClasses.assert_not_called()
 
 
 def test_must_gather_omits_pipeline_service_account(app, tmp_path):
@@ -161,6 +211,28 @@ def test_must_gather_omits_pipeline_service_account(app, tmp_path):
     assert "mas-inst1-must-gather-token" in steps[0]
     assert "mas must-gather" in steps[1]
     assert "--service-account" not in steps[1]
+
+
+def test_must_gather_summary_does_not_mention_a_pipeline(app, tmp_path):
+    """GIVEN the must-gather action WHEN setupRBAC runs THEN the summary describes one service account and no pipeline."""
+    bundleDir = makeBundle(tmp_path / "must-gather")
+
+    run(app, bundleDir, "-i", "inst1", "--action", "must-gather")
+
+    description = " ".join(app.printDescription.call_args_list[0].args[0])
+    assert "service account used to run 'mas must-gather'" in description
+    assert "pipeline" not in description
+
+
+@pytest.mark.parametrize("action", ["install", "upgrade"])
+def test_summary_mentions_the_pipeline_for_actions_that_have_one(app, tmp_path, action):
+    """GIVEN an action with a pipeline WHEN setupRBAC runs THEN the summary describes the user and the pipeline service accounts."""
+    bundleDir = makeBundle(tmp_path / action, withManageFoundation=True)
+
+    run(app, bundleDir, "-i", "inst1", "--action", action)
+
+    description = " ".join(app.printDescription.call_args_list[0].args[0])
+    assert f"service accounts used to run 'mas {action}' and the {action} pipeline" in description
 
 
 def test_must_gather_scopes_to_all_applications(app, tmp_path):
@@ -230,7 +302,7 @@ def test_must_gather_include_dependencies_applies_dependencies_manifest(app, tmp
     bundleDir = makeMustGatherBundle(tmp_path)
     applied = []
     setupRbacModule.prepareInstallRBAC.side_effect = lambda **kw: applied.append(
-        (open(f"{kw['installRBACDir']}/manifest.yaml").read() if "manifest.yaml" in os.listdir(kw["installRBACDir"]) else None, kw)
+        (open(os.path.join(kw["installRBACDir"], "manifest.yaml")).read() if "manifest.yaml" in os.listdir(kw["installRBACDir"]) else None, kw)
     )
 
     run(app, bundleDir, "-i", "inst1", "--action", "must-gather", "--include-dependencies")
@@ -245,7 +317,7 @@ def test_must_gather_extra_namespaces_applies_a_binding_for_each_namespace(app, 
     bundleDir = makeMustGatherBundle(tmp_path)
     applied = []
     setupRbacModule.prepareInstallRBAC.side_effect = lambda **kw: applied.append(
-        open(f"{kw['installRBACDir']}/manifest.yaml").read() if "manifest.yaml" in os.listdir(kw["installRBACDir"]) else None
+        open(os.path.join(kw["installRBACDir"], "manifest.yaml")).read() if "manifest.yaml" in os.listdir(kw["installRBACDir"]) else None
     )
 
     run(app, bundleDir, "-i", "inst1", "--action", "must-gather", "--extra-namespaces", "db2u-custom, tenant1,db2u-custom")

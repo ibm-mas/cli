@@ -1,0 +1,3 @@
+resources:
+  # Only needed on IBM Cloud (ROKS) clusters that use IBM Cloud File storage, see pipeline/kube-system.yaml
+  - pipeline/kube-system.yaml
