@@ -1,0 +1,18 @@
+# Template applied by "mas setup-rbac --action must-gather --extra-namespaces <ns1>,<ns2>", once for each namespace.
+# It grants the same read access as the dependency namespaces: pods and their logs, workloads, RBAC, routes, network resources and
+# operator resources. Use it for dependencies installed in a non-default namespace, for the tenant namespaces of AI Service
+# and for any namespace passed to "mas must-gather --extra-namespaces". It relies on the ClusterRole created by user/dependency-roles.yaml.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:extra-{{ extra_namespace }}
+  namespace: {{ extra_namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: mas:{{ mas_instance_id }}:must-gather-user:dependency
+subjects:
+  - kind: ServiceAccount
+    name: mas-{{ mas_instance_id }}-must-gather-user
+    namespace: mas-{{ mas_instance_id }}-pipelines

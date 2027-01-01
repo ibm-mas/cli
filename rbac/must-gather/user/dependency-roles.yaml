@@ -1,0 +1,137 @@
+# ClusterRoles shared by the dependency, AI Service and extra namespaces that must-gather collects with the standard namespace
+# collection: pods and their logs, workloads, RBAC, routes, network resources and operator resources.
+# These are always applied. They are bound with a RoleBinding in each namespace by:
+#   - user/dependencies.yaml, for the default namespaces of the dependencies (only with --include-dependencies)
+#   - user/aiservice.yaml, for the AI Service namespaces (only with --aiservice-instance-id)
+#   - user/extra-namespace.yaml, for each namespace given with --extra-namespaces
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:dependency
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+      - pods/log
+      - services
+      - configmaps
+      - secrets
+      - persistentvolumeclaims
+      - serviceaccounts
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - apps
+    resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+      - replicasets
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - batch
+    resources:
+      - jobs
+      - cronjobs
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+      - rolebindings
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - route.openshift.io
+    resources:
+      - routes
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+      - ingresses
+    verbs:
+      - get
+      - list
+
+  - apiGroups:
+      - operators.coreos.com
+    resources:
+      - subscriptions
+      - installplans
+      - operatorconditions
+    verbs:
+      - get
+      - list
+
+  # IBM CRDs of the dependencies: the Operand Deployment Lifecycle Manager resources, the truststores of SLS, and the Cloud Pak for Data,
+  # Db2 backup and log, OpenSearch, PostgreSQL, Redis, Software Hub and watsonx.data resources
+  - apiGroups:
+      - operator.ibm.com
+      - truststore-mgr.ibm.com
+      - zen.cpd.ibm.com
+      - ws.cpd.ibm.com
+      - wml.cpd.ibm.com
+      - ccs.cpd.ibm.com
+      - ae.cpd.ibm.com
+      - datarefinery.cpd.ibm.com
+      - db2ubnr.databases.ibm.com
+      - db2ulog.databases.ibm.com
+      - opensearch.cloudpackopen.ibm.com
+      - pg.ibm.com
+      - redis.ibm.com
+      - runtimes.ibm.com
+      - swh.ibm.com
+      - wxd.ibm.com
+    resources:
+      - "*"
+    verbs:
+      - get
+      - list
+---
+# Reconcile logs of the SLS operators are copied out of the operator pods, which needs exec
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:dependency-exec
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods/exec
+    verbs:
+      - create
+      - get
+---
+# Tekton pipelines of the namespaces that hold pipelines, in addition to the dependency ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: mas:{{ mas_instance_id }}:must-gather-user:dependency-tekton
+rules:
+  - apiGroups:
+      - tekton.dev
+    resources:
+      - pipelines
+      - pipelineruns
+      - tasks
+      - taskruns
+    verbs:
+      - get
+      - list
