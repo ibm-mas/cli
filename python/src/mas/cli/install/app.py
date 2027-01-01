@@ -77,6 +77,7 @@ from mas.devops.tekton import (
 from mas.devops.pre_install import applyPreInstallMASRBAC
 from ..rbac_utils import evaluatePreinstallRBACAccess
 from .facilities.agents import facilitiesAgents, facilitiesAgentsDeploymentModes
+from .facilities.sizes import FACILITIES_CUSTOM_SIZE, getAllowedFacilitiesSizes
 
 logger = logging.getLogger(__name__)
 
@@ -1568,28 +1569,47 @@ class InstallApp(
                 self.promptForString("IBM Cloud COS Region", "cos_region")
 
     @logMethodCall
+    def validateFacilitiesSize(self) -> None:
+        """Validate the Facilities size and agent deployment modes supplied as arguments.
+
+        Does nothing unless Facilities is being installed.  The size must be allowed for the Facilities
+        channel, and agent deployment modes may only be supplied together with the custom size.
+
+        Raises:
+            RuntimeError: Via fatalError in TUI mode, otherwise the process exits, when a check fails
+        """
+        if not self.installFacilities:
+            return
+
+        allowedSizes = getAllowedFacilitiesSizes(self.getParam("mas_app_channel_facilities"))
+        size = self.getParam("mas_ws_facilities_size")
+        if size not in allowedSizes:
+            self.fatalError(f"Invalid Facilities size '{size}' for the selected Facilities channel, allowed sizes: {', '.join(allowedSizes)}")
+
+        if size != FACILITIES_CUSTOM_SIZE:
+            flags = [f"--facilities-{agent}-deploymentmode" for agent in facilitiesAgents if self.getParam(f"mas_ws_facilities_{agent}_deploymentmode") != ""]
+            if flags:
+                self.fatalError(f"{', '.join(flags)} require --facilities-size {FACILITIES_CUSTOM_SIZE}")
+
+    @logMethodCall
     def facilitiesSettings(self) -> None:
         if self.installFacilities:
+            # Custom FACILITIES.properties and the custom size (Agents Deployment Flexibility) are only supported in MAS 9.2+
+            mas_facilities_channel = self.getParam("mas_app_channel_facilities")
+
+            # The custom size is only offered in advanced mode
+            sizes = [size for size in getAllowedFacilitiesSizes(mas_facilities_channel) if size != FACILITIES_CUSTOM_SIZE or self.showAdvancedOptions]
+
             self.printH1("Configure Maximo Real Estate and Facilities")
             self.printDescription(["Real Estate and Facilities custom configurations"])
-            self.printDescription(
-                [
-                    "Maximo Real Estate and Facilities Size:",
-                    "  1. Small",
-                    "  2. Medium",
-                    "  3. Large",
-                ]
-            )
+            self.printDescription(["Maximo Real Estate and Facilities Size:"] + [f"  {i}. {size.capitalize()}" for i, size in enumerate(sizes, start=1)])
             self.promptForListSelect(
                 "Select the size:",
-                ["small", "medium", "large"],
+                sizes,
                 "mas_ws_facilities_size",
             )
 
             if self.showAdvancedOptions:
-                # Check MAS version - Custom FACILITIES.properties and Agents Deployment Flexibility are only supported in MAS 9.2+
-                mas_facilities_channel = self.getParam("mas_app_channel_facilities")
-
                 self.printH2("Maximo Real Estate and Facilities Settings - Advanced")
                 self.printDescription(
                     ["Advanced configurations for Real Estate and Facilities are added through an additional file called facilities-configs.yaml"]
@@ -1783,9 +1803,9 @@ class InstallApp(
                         validator=JsonValidator(),
                     )
 
-                # Only prompt for Agents Deployments Flexibility file if MAS 9.2+
+                # Only prompt for Agents Deployments Flexibility if MAS 9.2+ and the custom size was selected
                 if mas_facilities_channel and isVersionEqualOrAfter("9.2.0", mas_facilities_channel):
-                    if self.yesOrNo("Configure Agents Deployments Flexibility"):
+                    if self.getParam("mas_ws_facilities_size") == FACILITIES_CUSTOM_SIZE:
                         self.printDescription(
                             [
                                 "Define deployment mode for each Facilities Agents:",
@@ -2639,6 +2659,8 @@ class InstallApp(
             self.manageStorageAndAccessMode()
 
         if self.installFacilities:
+            self.validateFacilitiesSize()
+
             # Verifiy if any of the props that needs to be in a file are given
             if (
                 self.getParam("mas_ws_facilities_storage_log_size") != ""
