@@ -15,7 +15,7 @@ from halo import Halo
 from prompt_toolkit import print_formatted_text, HTML
 from prompt_toolkit.completion import WordCompleter
 
-from kubernetes.dynamic.exceptions import NotFoundError, ResourceNotFoundError
+from kubernetes.dynamic.exceptions import ForbiddenError, NotFoundError, ResourceNotFoundError
 
 from ..cli import BaseApp
 from ..validators import InstanceIDValidator
@@ -36,6 +36,7 @@ class UninstallApp(BaseApp):
         args = uninstallArgParser.parse_args(args=argv)
         instanceId = args.mas_instance_id
         droNamespace = args.dro_namespace
+        serviceAccountName = args.service_account_name
         self.noConfirm = args.no_confirm
 
         # Set image_pull_policy if provided
@@ -129,6 +130,17 @@ class UninstallApp(BaseApp):
                 else:
                     uninstallDRO = self.yesOrNo("Uninstall IBM Data Reporter Operator")
 
+            if not serviceAccountName:
+                self.printH1("Pipeline Service Account")
+                self.printDescription(
+                    [
+                        "By default the uninstall pipeline runs as the 'pipeline' service account created by OpenShift Pipelines.",
+                        f"To run it with minimal RBAC instead, first run 'mas setup-rbac --mas-instance-id {instanceId} --action uninstall' and then use the service account it creates.",
+                    ]
+                )
+                if self.yesOrNo("Use a custom service account for the uninstall pipeline"):
+                    serviceAccountName = self.promptForString("Service account name", default=f"mas-{instanceId}-uninstall-pipeline")
+
         else:
             # Non-interactive mode
             if not verifyMasInstance(self.dynamicClient, instanceId):
@@ -149,9 +161,14 @@ class UninstallApp(BaseApp):
         except NotFoundError:
             print()
             # ibm cert manager not found, proceed with default redhat.
+        except ForbiddenError:
+            # Minimal RBAC users are not permitted to look in ibm-common-services, proceed with default redhat.
+            logger.debug("Not permitted to look for IBM Cert-Manager in ibm-common-services, proceed with default redhat")
 
         self.printH1("Review Settings")
         self.printSummary("Instance ID", instanceId)
+        if serviceAccountName:
+            self.printSummary("Service Account", serviceAccountName)
         self.printSummary("Uninstall Cert-Manager", f"{uninstallCertManager} ({certManagerProvider})")
         self.printSummary("Uninstall Grafana", uninstallGrafana)
         self.printSummary("Uninstall IBM Operator Catalog", uninstallIBMCatalog)
@@ -195,6 +212,7 @@ class UninstallApp(BaseApp):
                     uninstallMongoDb=uninstallMongoDb,
                     uninstallSLS=uninstallSLS,
                     droNamespace=droNamespace,
+                    serviceAccountName=serviceAccountName,
                 )
                 if pipelineURL is not None:
                     h.stop_and_persist(symbol=self.successIcon, text=f"PipelineRun for {instanceId} uninstall submitted")

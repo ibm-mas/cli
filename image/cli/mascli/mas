@@ -101,6 +101,7 @@ mkdir -p $CONFIG_DIR
 . $CLI_DIR/functions/gitops_odh
 . $CLI_DIR/functions/gitops_deprovision_rhoai
 . $CLI_DIR/functions/gitops_rhoai
+. $CLI_DIR/functions/gitops_aiservice_utils
 . $CLI_DIR/functions/gitops_aiservice
 . $CLI_DIR/functions/gitops_aiservice_tenant
 . $CLI_DIR/functions/gitops_deprovision_aiservice_tenant

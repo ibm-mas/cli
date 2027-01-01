@@ -76,6 +76,17 @@ spec:
     - name: aiservice_watsonxai_verify
       type: string
 
+    # Generic LLM provider
+    - name: llm_model_id
+      type: string
+      default: ""
+    - name: llm_api_format
+      type: string
+      default: ""
+    - name: llm_provider
+      type: string
+      default: ""
+
     - name: aiservice_operator_log_level
       type: string
 
@@ -188,6 +199,12 @@ spec:
           value: $(params.aiservice_watsonxai_verify)
         - name: aiservice_watsonxai_ca_crt
           value: $(params.aiservice_watsonxai_ca_crt)
+        - name: llm_model_id
+          value: $(params.llm_model_id)
+        - name: llm_api_format
+          value: $(params.llm_api_format)
+        - name: llm_provider
+          value: $(params.llm_provider)
         - name: aiservice_operator_log_level
           value: $(params.aiservice_operator_log_level)
         - name: aiservice_storage_region

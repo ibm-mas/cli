@@ -51,6 +51,27 @@ rules:
       - create
       - patch
   
+  # suite_app_config_manage (attachments-restart-bundles) looks up the Manage server bundle pods, deletes them so they restart
+  # with the attachments storage provider configuration, then waits for them to become ready
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - get
+      - list
+      - delete
+
+  # --use-service-mesh: suite_app_install applies the allow-all-egress NetworkPolicy in the application namespace
+  - apiGroups:
+      - networking.k8s.io
+    resources:
+      - networkpolicies
+    verbs:
+      - get
+      - create
+      - patch
+
   # Application CRDs - all MAS application types
   - apiGroups:
       - apps.mas.ibm.com

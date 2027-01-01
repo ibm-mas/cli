@@ -50,6 +50,10 @@ allow_list:
 additional_vpn: {{ ADDITIONAL_VPN }}
 {% endif %}
 
+{% if LAST_DEPLOYMENT_REQUESTER_EMAIL is defined and LAST_DEPLOYMENT_REQUESTER_EMAIL != '' %}
+last_deployment_requester_email: {{ LAST_DEPLOYMENT_REQUESTER_EMAIL }}
+{% endif %}
+
 {% if APPLICATION_CONFIGURATION is defined and APPLICATION_CONFIGURATION != '' %}
 application_configuration: {{ APPLICATION_CONFIGURATION }}
 {% endif %}

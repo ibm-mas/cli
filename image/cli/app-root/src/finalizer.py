@@ -440,6 +440,24 @@ if __name__ == "__main__":
     except Exception as e:
         print(f"Unable to determine RBAC permission mode: {e}")
 
+    # Lookup whether FIPS mode is enabled on the cluster
+    # -------------------------------------------------------------------------
+    try:
+        mcs = dynClient.resources.get(api_version="machineconfiguration.openshift.io/v1", kind="MachineConfig")
+        setObject["target.fipsEnabled"] = any(mc.spec and mc.spec.fips for mc in mcs.get().items)
+    except Exception as e:
+        print(f"Unable to determine FIPS mode: {e}")
+
+    # Lookup whether IPv6 is enabled on the cluster (IPv6 or dual-stack pod/service networks)
+    # -------------------------------------------------------------------------
+    try:
+        crs = dynClient.resources.get(api_version="config.openshift.io/v1", kind="Network")
+        cr = crs.get(name="cluster")
+        cidrs = [n.cidr for n in (cr.status.clusterNetwork or [])] + list(cr.status.serviceNetwork or [])
+        setObject["target.ipv6Enabled"] = any(":" in cidr for cidr in cidrs)
+    except Exception as e:
+        print(f"Unable to determine IPv6 mode: {e}")
+
     # Lookup version and build information for MAS Operators
     # -------------------------------------------------------------------------
     knownProductIds = {
@@ -827,9 +845,8 @@ if __name__ == "__main__":
 
     # Check pre-reqs for Slack integration
     # -------------------------------------------------------------------------
-    SLACK_TOKEN = os.getenv("SLACK_TOKEN")
-    if SLACK_TOKEN is None or SLACK_TOKEN == "":
-        print("SLACK_TOKEN is not set")
+    if not (os.getenv("SLACK_TOKEN") or os.getenv("IBM_SECRETS_MANAGER_INSTANCE_ID")):
+        print("Neither SLACK_TOKEN nor IBM_SECRETS_MANAGER_INSTANCE_ID is set")
         sys.exit(0)
 
     if setFinished.lower() == "false":
