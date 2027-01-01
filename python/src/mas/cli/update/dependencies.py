@@ -83,6 +83,7 @@ _DEPENDENCY_CHECKS: List[CheckItem] = [
     CheckItem("Grafana Operator v4", "detectGrafana4", "grafana_v5_upgrade", present_message="Migrate to v5"),
     CheckItem("Open Data Hub (ODH)", "detectODH", "odh_to_rhoai_migration", present_message="Migrate to RHOAI"),
     CheckItem("Red Hat OpenShift AI (RHOAI) v2", "detectRHOAIv2", "odh_to_rhoai_migration", present_message="Upgrade to RHOAI v3"),
+    CheckItem("AI Service MinIO to Ceph", "detectMinioToCeph", "aiservice_s3_migration_instance_ids", present_message="Migration scheduled"),
     CheckItem("MongoDB Community", "detectMongoDb", "mongodb_namespace", present_message="Found"),
     CheckItem("IBM Db2", "detectDb2u", "db2_namespace", present_message="Found"),
     CheckItem("Apache Kafka", "detectKafka", "kafka_namespace", present_message="Found"),

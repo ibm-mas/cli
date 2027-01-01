@@ -192,11 +192,25 @@ spec:
       runAfter:
         - ibm-catalogs
 
-    # 4.4 Install Minio ( for AI Service )
+    # 4.4 Install Minio ( for AI Service, catalogs without Ceph support only )
     # -------------------------------------------------------------------------
     {{ lookup('template', pipeline_src_dir ~ '/taskdefs/aiservice/minio.yml.j2') | indent(4) }}
       runAfter:
         - ibm-catalogs
+
+    # 4.4 Install Ceph (ODF) and create the S3 buckets ( for AI Service )
+    # -------------------------------------------------------------------------
+    {{ lookup('template', pipeline_src_dir ~ '/taskdefs/dependencies/ocs.yml.j2') | indent(4) }}
+      runAfter:
+        - ibm-catalogs
+
+    {{ lookup('template', pipeline_src_dir ~ '/taskdefs/dependencies/cos-bucket.yml.j2', template_vars={'suffix': 'km-tenants', 'bucket_name': '$(params.aiservice_s3_tenants_bucket)'}) | indent(4) }}
+      runAfter:
+        - ocs
+
+    {{ lookup('template', pipeline_src_dir ~ '/taskdefs/dependencies/cos-bucket.yml.j2', template_vars={'suffix': 'km-templates', 'bucket_name': '$(params.aiservice_s3_templates_bucket)'}) | indent(4) }}
+      runAfter:
+        - cos-bucket-km-tenants
 
     # 4.5 Opendatahub ( for AI Service )
     # -------------------------------------------------------------------------
@@ -206,9 +220,12 @@ spec:
 
     # 4.6 Redhat Openshift AI ( for AI Service )
     # -------------------------------------------------------------------------
+    # Runs after the Ceph (ODF) tasks so the RHOAI trusted CA bundle can include the ODF service CA.
+    # Those tasks are skipped when Ceph is not requested, which does not hold this task back.
     {{ lookup('template', pipeline_src_dir ~ '/taskdefs/aiservice/rhoai.yml.j2', template_vars={'application': 'aiservice'}) | indent(4) }}
       runAfter:
         - cert-manager
+        - cos-bucket-km-templates
 
     # 5. Install & Configure IBM MAS
     # -------------------------------------------------------------------------
@@ -429,6 +446,8 @@ spec:
         - dro
         - db2-aiservice
         - minio
+        - cos-bucket-km-tenants
+        - cos-bucket-km-templates
         - aiservice-odh
         - aiservice-rhoai
         - suite-dns

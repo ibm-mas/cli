@@ -294,7 +294,7 @@ def test_install_interactive_advanced(tmpdir):
                     return ""
                 if re.match(".*Operational Mode.*", message):
                     return "1"
-                if re.match(".*Install Minio.*", message):
+                if re.match(".*Install (Minio|Ceph).*", message):
                     return "y"
                 if re.match(".*minio root username.*", message):
                     return "username"
@@ -482,7 +482,7 @@ def test_install_interactive_simplified(tmpdir):
                     return "apmdevops"
                 if re.match(".*Operational Mode.*", message):
                     return "1"
-                if re.match(".*Install Minio.*", message):
+                if re.match(".*Install (Minio|Ceph).*", message):
                     return "y"
                 if re.match(".*minio root username.*", message):
                     return "username"
